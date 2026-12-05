@@ -27,42 +27,10 @@ body {
 
 .app-layout {
     display: grid;
-    grid-template-columns: 34px 1fr 340px;
+    grid-template-columns: 1fr 348px;
     height: 100vh;
     gap: 10px;
     padding: 10px;
-}
-
-/* Evaluation Bar */
-.eval-bar {
-    background: #1f242e;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-}
-
-.eval-fill {
-    background: #f1f5f9;
-    width: 100%;
-    height: 50%;
-    transition: height 0.35s ease;
-}
-
-.eval-score {
-    position: absolute;
-    top: 6px;
-    left: 0;
-    right: 0;
-    text-align: center;
-    font-size: 10px;
-    font-weight: 700;
-    color: #f8fafc;
-    text-shadow: 0 1px 2px #000;
-    pointer-events: none;
 }
 
 /* Center Stage */
@@ -83,6 +51,29 @@ body {
     border-radius: 8px;
     padding: 8px 14px;
     height: 44px;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.player-bar.is-turn {
+    border-color: rgba(129, 182, 76, 0.55);
+    box-shadow: 0 0 0 1px rgba(129, 182, 76, 0.22);
+}
+
+.turn-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: transparent;
+    border: 1.5px solid var(--border);
+    flex-shrink: 0;
+    transition: background 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+}
+
+.player-bar.is-turn .turn-dot {
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 8px rgba(129, 182, 76, 0.75);
+    transform: scale(1.1);
 }
 
 .player-info {
@@ -200,6 +191,34 @@ body {
     font-size: 12px;
 }
 
+.draw-banner {
+    position: absolute;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%);
+    background: rgba(20, 23, 31, 0.96);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    z-index: 25;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+}
+
+.draw-banner-text {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+}
+
+.draw-banner-actions {
+    display: flex;
+    gap: 8px;
+}
+
 .gameover-banner {
     position: absolute;
     top: 16px;
@@ -276,6 +295,23 @@ body {
     background: var(--panel-alt);
     border-bottom: 1px solid var(--border);
     color: #e2e8f0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #f8fafc;
+    border: 1px solid #64748b;
+    flex-shrink: 0;
+}
+
+.status-dot.is-black {
+    background: #1e293b;
+    border-color: #94a3b8;
 }
 
 .tabs {
@@ -383,6 +419,28 @@ body {
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
+    transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+}
+
+.btn:active {
+    transform: translateY(1px);
+}
+
+.btn-sm {
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+.player-names-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.inline-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
 .btn:hover {
@@ -412,6 +470,7 @@ body {
     color: var(--muted);
 }
 
+.field input,
 .field select,
 .field textarea {
     background: #141821;
@@ -421,6 +480,8 @@ body {
     padding: 7px 9px;
     font-size: 13px;
     font-family: inherit;
+    min-width: 0;
+    width: 100%;
 }
 
 .checkbox-row {
@@ -450,8 +511,8 @@ body {
 
 @media (max-width: 960px) {
     .app-layout {
-        grid-template-columns: 24px 1fr;
-        grid-template-rows: 1fr 290px;
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 310px;
     }
     .sidebar {
         grid-column: 1 / -1;
