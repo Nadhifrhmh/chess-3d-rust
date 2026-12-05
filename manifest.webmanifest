@@ -1,12 +1,12 @@
 {
-  "name": "3D Chess Local - Pass & Play",
-  "short_name": "3D Chess",
-  "description": "Pure local 2-player 3D Chess powered by Rust WebAssembly and Three.js - zero AI, 100% offline.",
+  "name": "Chess Local - 2D & 3D Pass & Play",
+  "short_name": "Chess Local",
+  "description": "Pure local 2-player 2D & 3D Chess powered by Rust WebAssembly and Three.js - zero AI, 100% offline.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0b0f17",
-  "theme_color": "#0b0f17",
+  "background_color": "#302e2b",
+  "theme_color": "#302e2b",
   "icons": [
     {
       "src": "./assets/icon.svg",
