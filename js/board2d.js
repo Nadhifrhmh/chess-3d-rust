@@ -10,10 +10,10 @@ const ANIM_DURATIONS = {
 const PIECE_2D_THEMES = {
     classic: {
         wFill: "#ffffff",
-        wStroke: "#232220",
-        bFill: "#403e3b",
-        bStroke: "#1b1a18",
-        bDetail: "#d6d3ce",
+        wStroke: "#312e2b",
+        bFill: "#524f4d",
+        bStroke: "#262421",
+        bDetail: "#c9c6c3",
     },
     boxwood: {
         wFill: "#f7e5c2",
@@ -42,7 +42,19 @@ function hexIntToCss(hexInt) {
     return "#" + hexInt.toString(16).padStart(6, "0");
 }
 
+const NEO_PIECE_CODES = [
+    "",
+    "wp", "wn", "wb", "wr", "wq", "wk",
+    "bp", "bn", "bb", "br", "bq", "bk",
+];
+
 function buildPieceSvg(code, themeKey) {
+    if (!themeKey || themeKey === "classic") {
+        const key = NEO_PIECE_CODES[code];
+        if (key) {
+            return `<img src="./assets/pieces/neo/${key}.png" class="piece-2d-svg" alt="" draggable="false" />`;
+        }
+    }
     const isWhite = code <= 6;
     const type = isWhite ? code : code - 6; // 1:P, 2:N, 3:B, 4:R, 5:Q, 6:K
     const pal = PIECE_2D_THEMES[themeKey] || PIECE_2D_THEMES.classic;
@@ -52,60 +64,64 @@ function buildPieceSvg(code, themeKey) {
 
     let body = "";
     switch (type) {
-        case 1: // Pawn
-            body = `<path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round"/>`;
-            break;
-        case 2: // Knight
+        case 1: // Pawn (Neo)
             body = `
-                <path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-                <circle cx="15" cy="15.5" r="0.9" fill="${detail}"/>
-                <path d="M10.5 28.5c-.6.8-1 1.6-1.2 2.2" stroke="${detail}" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+                <path d="M22.5 9.5a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4z" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M17.2 19.2c0-1.1 2.4-1.8 5.3-1.8s5.3.7 5.3 1.8c0 .9-1.2 1.5-2.2 1.8.8 3.2 2.9 6.8 5.9 9.2 1.3 1 2 2.4 2 4v2.3H11.5v-2.3c0-1.6.7-3 2-4 3-2.4 5.1-6 5.9-9.2-1-.3-2.2-.9-2.2-1.8z" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M13 36.5h19" stroke="${detail}" stroke-width="1.4" stroke-linecap="round"/>
             `;
             break;
-        case 3: // Bishop
+        case 2: // Knight (Neo)
             body = `
-                <g fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/>
-                    <path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/>
-                    <circle cx="22.5" cy="8" r="2.4"/>
-                </g>
-                <path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="${detail}" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+                <path d="M12 36.5v-2.6c0-1.5.9-2.8 2.2-3.5 2.4-1.3 4.8-3.5 5.6-6.2-1.8.5-3.9.4-5.4-.5-1.3-.8-2.4-.2-3.4.3-.9.5-2.1-.1-2.1-1.2 0-2 1.8-4.7 3.7-6.8 1.5-1.7 3.1-3.4 4.1-5.2.3-1.3.4-2.6.2-3.7 1.3.1 2.5.8 3.3 1.8 1-.3 2.1-.3 3.1 0 1.3-1.1 2.7-1.6 3.9-1.4-.2 1.3-.7 2.5-1.5 3.4 4.8 2.3 7.9 7.8 7.9 14.9 0 3.7-.7 6.8-1.6 9.3H12z" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>
+                <circle cx="16.2" cy="15.2" r="1.1" fill="${detail}"/>
+                <path d="M13.5 34h18" stroke="${detail}" stroke-width="1.3" stroke-linecap="round"/>
             `;
             break;
-        case 4: // Rook
+        case 3: // Bishop (Neo)
             body = `
-                <g fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/>
-                    <path d="M34 14l-3 3H14l-3-3"/>
-                    <path d="M31 17v12.5H14V17"/>
-                    <path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/>
+                <g fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="22.5" cy="7.8" r="2.3"/>
+                    <path d="M16.5 28.5c-2.8-2.6-3.7-7.1-1.8-11.2 1.7-3.6 5.2-6.1 7.8-7.3 2.6 1.2 6.1 3.7 7.8 7.3 1.9 4.1 1 8.6-1.8 11.2H16.5z"/>
+                    <path d="M14 31.5h17l1.5 2.6c.4.7-.1 1.6-.9 1.6-.8 0-4.2-.8-9.1-.8s-8.3.8-9.1.8c-.8 0-1.3-.9-.9-1.6l1.5-2.6z"/>
+                    <path d="M16.5 28.5h12v3h-12z"/>
                 </g>
-                <path d="M14 17h17M14 29.5h17M11 14h23" stroke="${detail}" stroke-width="1.2" fill="none"/>
+                <path d="M19.5 18.5l6 6M25.5 18.5l-6 6" stroke="${detail}" stroke-width="1.5" stroke-linecap="round"/>
             `;
             break;
-        case 5: // Queen
+        case 4: // Rook (Neo)
             body = `
-                <g fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="6" cy="12" r="2.2"/>
-                    <circle cx="14" cy="9" r="2.2"/>
-                    <circle cx="22.5" cy="8" r="2.2"/>
-                    <circle cx="31" cy="9" r="2.2"/>
-                    <circle cx="39" cy="12" r="2.2"/>
-                    <path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z"/>
-                    <path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/>
+                <g fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 10h4.2v3h3.6v-3h5.4v3h3.6v-3H33v6.2l-2.8 2.6H14.8L12 16.2V10z"/>
+                    <path d="M14.8 18.8h15.4v11.4H14.8z"/>
+                    <path d="M14.8 30.2l-2.8 3.2v3.1h21v-3.1l-2.8-3.2H14.8z"/>
                 </g>
-                <path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" stroke="${detail}" stroke-width="1.2" fill="none"/>
+                <path d="M15 18.8h15M15 30.2h15" stroke="${detail}" stroke-width="1.3" stroke-linecap="round"/>
             `;
             break;
-        case 6: // King
+        case 5: // Queen (Neo)
             body = `
-                <g fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22.5 11.63V6M20 8h5"/>
-                    <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/>
-                    <path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/>
+                <g fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="8" cy="13.5" r="2"/>
+                    <circle cx="14.5" cy="10" r="2"/>
+                    <circle cx="22.5" cy="8.5" r="2"/>
+                    <circle cx="30.5" cy="10" r="2"/>
+                    <circle cx="37" cy="13.5" r="2"/>
+                    <path d="M11.5 28.5L9 15.5l6.5 7.5 2-11 5 11.5 5-11.5 2 11 6.5-7.5-2.5 13h-22z"/>
+                    <path d="M11.5 28.5h22l1.2 4.2c.2.8-.2 1.6-1 1.9-3.2 1.1-7.2 1.6-11.2 1.6s-8-.5-11.2-1.6c-.8-.3-1.2-1.1-1-1.9l1.2-4.2z"/>
                 </g>
-                <path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0" stroke="${detail}" stroke-width="1.3" fill="none"/>
+                <path d="M13 32c5.5-1 13.5-1 19 0" stroke="${detail}" stroke-width="1.3" stroke-linecap="round" fill="none"/>
+            `;
+            break;
+        case 6: // King (Neo)
+            body = `
+                <g fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22.5 11.5V6M19.8 8.5h5.4"/>
+                    <path d="M22.5 14.5c-2.2 0-3.8 1.5-3.8 3.6 0 2 1.6 4.4 3.8 6.4 2.2-2 3.8-4.4 3.8-6.4 0-2.1-1.6-3.6-3.8-3.6z"/>
+                    <path d="M12.5 32.5v-3.2c0-4.8-3.5-6.8-2.8-10.5.7-3.4 4.8-5.1 8.5-3.2 1.9 1 3.4 2.7 4.3 5 .9-2.3 2.4-4 4.3-5 3.7-1.9 7.8-.2 8.5 3.2.7 3.7-2.8 5.7-2.8 10.5v3.2c-5.5 2.2-14.5 2.2-20 0z"/>
+                    <path d="M12.5 32.5c5.5 2.2 14.5 2.2 20 0v3.5c-5.5 2.2-14.5 2.2-20 0v-3.5z"/>
+                </g>
+                <path d="M13.5 32.5c5.2-1.8 12.8-1.8 18 0" stroke="${detail}" stroke-width="1.3" stroke-linecap="round" fill="none"/>
             `;
             break;
         default:
