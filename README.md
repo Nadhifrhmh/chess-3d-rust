@@ -1,24 +1,23 @@
-# 3D Chess - Rust WASM + Three.js
+# 3D Chess Local - Rust WASM + Three.js
 
-A responsive, offline-capable 3D Chess web application powered by a zero-dependency **Rust** chess engine compiled to **WebAssembly** (`wasm32-unknown-unknown`) and rendered with **Three.js** PBR materials.
+A pure, zero-AI, offline-first **Local 2-Player Pass & Play 3D Chess** web application powered by a zero-dependency **Rust** rules engine compiled to **WebAssembly** (`wasm32-unknown-unknown`) and rendered with **Three.js** PBR materials.
 
 ## Features
 
-- **Zero-Dependency Rust Engine (`src/`)**
+- **Pure Zero-AI Rust Rules Referee (`src/`)**
   - Complete legal move generation (castling, en passant, promotions, pin & check detection) verified against `perft` suites.
-  - Negamax + Alpha-Beta pruning, Iterative Deepening, Null Move Pruning, Late Move Reductions (LMR), Quiescence Search, Transposition Table with Zobrist hashing, MVV-LVA, Killer & History heuristics.
-  - Tapered PeSTO-style piece-square evaluation, mobility, king safety, and passed-pawn bonuses.
-  - Full draw detection (stalemate, 50-move rule, threefold repetition, insufficient material).
-  - Non-blocking AI computation in a dedicated Web Worker (`js/ai-worker.js`).
-- **3D PBR Board & Staunton Pieces (`js/board3d.js`, `js/pieces3d.js`)**
-  - Procedural LatheGeometry Staunton pieces + procedural wood/marble/slate textures with `RoomEnvironment` IBL lighting.
-  - Smooth piece animations, OrbitControls camera presets (`Standard`, `Top-Down`, `Low`), flip board (`X`), right-click square highlights & arrows, and 3D Hint arrows.
+  - Full draw and end-game rules (checkmate, stalemate, 50-move rule, threefold repetition with Zobrist hashing, insufficient material).
+  - Full FEN & PGN parsing and export without any AI or evaluation overhead.
+- **Smooth Animated 3D Board & Staunton Pieces (`js/board3d.js`, `js/pieces3d.js`)**
+  - Procedural LatheGeometry Staunton pieces + 5 board themes & 4 piece materials with `RoomEnvironment` PBR lighting.
+  - Smooth parabolic arc moves, drag-and-drop tilt with dynamic shadow, click-to-move hover lift, capture particle bursts & shockwaves, promotion aura, check pulse ring, and celebratory victory FX.
+  - Smooth spherical camera presets (`Classic`, `Top`, `Low`), flip board (`X`), optional **Auto-Flip Turn**, right-click square highlights & 3D arrows.
   - Built-in Web Audio API sound effects (`js/sound.js`).
+- **2-Player Pass & Play Controls**
+  - Editable White & Black player names, **Swap Sides**, **Undo Move**, **Offer Draw** / **Accept / Decline**, **Resign**, optional Blitz/Rapid clocks with **Pause / Resume**, and Move History scrubbing.
 - **Offline-First PWA (`sw.js`, `manifest.webmanifest`)**
   - Self-contained Three.js v0.170.0 modules in `vendor/three/` (zero external CDN requests).
-  - Cache-first Service Worker precaches HTML, CSS, JS, Three.js, and `pkg/chess_engine.wasm` so the entire game and AI continue working **100% offline** after the first visit.
-- **Game Tools**
-  - Play vs AI (4 difficulty levels) or Local 2-Player, optional time controls, Undo/Resign, Move History navigation, Evaluation Bar, and FEN / PGN import & export.
+  - Cache-first Service Worker precaches HTML, CSS, JS, Three.js, and `pkg/chess_engine.wasm` so the entire game runs **100% offline** after the first visit.
 
 ## Project Structure
 
@@ -27,14 +26,13 @@ A responsive, offline-capable 3D Chess web application powered by a zero-depende
 |-- assets/icon.svg           # App icon / favicon
 |-- css/style.css             # Responsive dark UI styles
 |-- js/
-|   |-- app.js                # Game controller, UI state, SW registration
-|   |-- ai-worker.js          # Web Worker running Rust WASM AI search
-|   |-- board3d.js            # Three.js board, raycasting, highlights, arrows
+|   |-- app.js                # 2-player game controller, clocks, UI state, SW registration
+|   |-- board3d.js            # Three.js board, raycasting, animations, FX, arrows
 |   |-- pieces3d.js           # Procedural 3D Staunton geometry & PBR materials
-|   |-- sound.js              # Web Audio API move/capture/check synthesizer
+|   |-- sound.js              # Web Audio API move/capture/check/victory synthesizer
 |   `-- wasm-bridge.js        # Direct JS <-> WASM memory bridge
 |-- pkg/chess_engine.wasm     # Prebuilt release WebAssembly binary
-|-- src/                      # Rust chess engine crate
+|-- src/                      # Pure Rust chess rules & SAN/FEN/PGN crate
 |-- vendor/three/             # Bundled Three.js v0.170.0 ES modules
 |-- index.html                # Main entry point
 |-- manifest.webmanifest      # PWA manifest
@@ -53,7 +51,7 @@ cargo build --target wasm32-unknown-unknown --release
 cp target/wasm32-unknown-unknown/release/chess_engine.wasm pkg/chess_engine.wasm
 ```
 
-Serve locally over any static HTTP server (required for ES modules, Web Workers, and Service Workers):
+Serve locally over any static HTTP server (required for ES modules and Service Workers):
 
 ```bash
 python -m http.server 8080

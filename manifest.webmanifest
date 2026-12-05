@@ -1,7 +1,7 @@
 {
-  "name": "3D Chess - Rust WASM",
+  "name": "3D Chess Local - Pass & Play",
   "short_name": "3D Chess",
-  "description": "Offline-capable 3D Chess powered by a zero-dependency Rust WebAssembly engine and Three.js.",
+  "description": "Pure local 2-player 3D Chess powered by Rust WebAssembly and Three.js - zero AI, 100% offline.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

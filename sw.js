@@ -1,4 +1,4 @@
-const CACHE_NAME = "chess-3d-rust-v1";
+const CACHE_NAME = "chess-3d-rust-v2";
 
 const PRECACHE_ASSETS = [
   "./",
@@ -8,7 +8,6 @@ const PRECACHE_ASSETS = [
   "./css/style.css",
   "./js/app.js",
   "./js/wasm-bridge.js",
-  "./js/ai-worker.js",
   "./js/sound.js",
   "./js/pieces3d.js",
   "./js/board3d.js",

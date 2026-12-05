@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0f17" />
-    <title>3D Chess - Rust WASM</title>
-    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <meta name="theme-color" content="#1e222b" />
+    <meta name="description" content="Pure local 2-player 3D chess powered by Rust WebAssembly and Three.js - 100% offline." />
+    <title>3D Chess Local - Pass &amp; Play (Rust + Three.js)</title>
     <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
     <link rel="stylesheet" href="./css/style.css" />
     <script type="importmap">
         {
@@ -18,64 +19,79 @@
 </head>
 <body>
     <div class="app-layout">
-        <div class="eval-bar" title="Position Evaluation (White vs Black)">
-            <div id="eval-fill" class="eval-fill"></div>
-            <div id="eval-score" class="eval-score">0.0</div>
-        </div>
-
+        <!-- Main 3D Stage -->
         <main class="stage-col">
-            <div class="player-bar">
+            <header id="player-top-bar" class="player-bar">
                 <div class="player-info">
-                    <span id="player-top-name" class="player-name">Rust AI</span>
+                    <span id="player-top-dot" class="turn-dot"></span>
+                    <span id="player-top-name" class="player-name">Player 2 (Black)</span>
                     <span id="player-top-captured" class="captured-row"></span>
-                    <span id="player-top-adv" class="mat-adv"></span>
+                    <span id="player-top-adv" class="adv-badge"></span>
                 </div>
                 <div id="player-top-clock" class="clock-pill hidden">10:00</div>
-            </div>
+            </header>
 
             <div class="board-wrap">
                 <div id="board-viewport"></div>
 
+                <!-- Promotion Picker -->
                 <div id="promo-modal" class="promo-modal hidden">
-                    <div class="promo-title">Choose Promotion</div>
-                    <button class="promo-btn" data-promo="4">Queen</button>
-                    <button class="promo-btn" data-promo="1">Knight</button>
-                    <button class="promo-btn" data-promo="3">Rook</button>
-                    <button class="promo-btn" data-promo="2">Bishop</button>
+                    <div class="promo-title">Promote Pawn</div>
+                    <button class="promo-btn" data-promo="4">&#9819; Queen</button>
+                    <button class="promo-btn" data-promo="1">&#9816; Knight</button>
+                    <button class="promo-btn" data-promo="3">&#9814; Rook</button>
+                    <button class="promo-btn" data-promo="2">&#9815; Bishop</button>
                     <button id="promo-cancel" class="promo-cancel">Cancel</button>
                 </div>
 
+                <!-- Draw Offer Banner -->
+                <div id="draw-banner" class="draw-banner hidden">
+                    <div id="draw-banner-text" class="draw-banner-text">Accept draw offer?</div>
+                    <div class="draw-banner-actions">
+                        <button id="btn-draw-accept" class="btn btn-primary">Accept Draw</button>
+                        <button id="btn-draw-decline" class="btn">Decline</button>
+                    </div>
+                </div>
+
+                <!-- Game Over Banner -->
                 <div id="gameover-banner" class="gameover-banner hidden">
-                    <span id="gameover-text" style="font-weight:700;font-size:14px;">Game Over</span>
-                    <button id="btn-gameover-new" class="btn btn-primary">New Game</button>
+                    <div id="gameover-title" class="gameover-title">Game Over</div>
+                    <div id="gameover-text" class="gameover-text"></div>
+                    <button id="btn-gameover-new" class="btn btn-primary">Play Again</button>
                 </div>
             </div>
 
-            <div class="player-bar">
+            <footer id="player-bottom-bar" class="player-bar">
                 <div class="player-info">
-                    <span id="player-bottom-name" class="player-name">You</span>
+                    <span id="player-bottom-dot" class="turn-dot"></span>
+                    <span id="player-bottom-name" class="player-name">Player 1 (White)</span>
                     <span id="player-bottom-captured" class="captured-row"></span>
-                    <span id="player-bottom-adv" class="mat-adv"></span>
+                    <span id="player-bottom-adv" class="adv-badge"></span>
                 </div>
                 <div id="player-bottom-clock" class="clock-pill hidden">10:00</div>
-            </div>
+            </footer>
         </main>
 
+        <!-- Right Control Sidebar -->
         <aside class="sidebar">
             <div class="sidebar-header">
-                <h1>3D Chess</h1>
+                <span class="app-title">3D Chess Local</span>
                 <div class="header-badges">
-                    <span id="offline-badge" class="badge-offline hidden" title="Cached locally for offline play">Offline Ready</span>
-                    <span class="badge-rust">Rust WASM</span>
+                    <span id="offline-badge" class="badge-offline hidden">Offline Ready</span>
+                    <span class="badge-rust">2P Pass &amp; Play</span>
                 </div>
             </div>
-            <div id="status-text" class="status-bar">Initializing...</div>
 
-            <div class="tabs">
-                <button class="tab-btn active" data-tab="play">Play</button>
-                <button class="tab-btn" data-tab="settings">Themes</button>
-                <button class="tab-btn" data-tab="io">PGN / FEN</button>
+            <div id="status-bar" class="status-bar">
+                <span id="status-dot" class="status-dot"></span>
+                <span id="status-text">White to move</span>
             </div>
+
+            <nav class="tabs">
+                <button class="tab-btn active" data-tab="play">Play</button>
+                <button class="tab-btn" data-tab="settings">Appearance</button>
+                <button class="tab-btn" data-tab="io">FEN / PGN</button>
+            </nav>
 
             <section id="tab-play" class="tab-pane active">
                 <div id="move-list" class="move-list"></div>
@@ -88,47 +104,32 @@
                 </div>
 
                 <div class="action-grid">
-                    <button id="btn-hint" class="btn">Hint</button>
-                    <button id="btn-undo" class="btn">Undo</button>
+                    <button id="btn-undo" class="btn">Undo Move</button>
                     <button id="btn-flip" class="btn">Flip (X)</button>
+                    <button id="btn-pause" class="btn hidden">Pause Clock</button>
                     <button id="btn-sound" class="btn">Sound: ON</button>
+                    <button id="btn-draw" class="btn">Offer Draw</button>
                     <button id="btn-resign" class="btn btn-danger">Resign</button>
-                    <button id="btn-new-game" class="btn btn-primary">New Game</button>
                 </div>
 
-                <div class="field">
-                    <label for="opt-mode">Game Mode (Offline)</label>
-                    <select id="opt-mode">
-                        <option value="ai" selected>Vs Rust AI</option>
-                        <option value="local">Pass &amp; Play (2 Players)</option>
-                    </select>
-                </div>
+                <button id="btn-new-game" class="btn btn-primary">New Match</button>
 
-                <div id="ai-options" style="display:flex;flex-direction:column;gap:8px;">
+                <div class="player-names-grid">
                     <div class="field">
-                        <label for="opt-level">AI Difficulty</label>
-                        <select id="opt-level">
-                            <option value="1">Beginner (400)</option>
-                            <option value="2">Casual (800)</option>
-                            <option value="3" selected>Intermediate (1200)</option>
-                            <option value="4">Advanced (1600)</option>
-                            <option value="5">Master (2000+)</option>
-                        </select>
+                        <label for="opt-p1-name">White Player</label>
+                        <input id="opt-p1-name" type="text" maxlength="20" value="Player 1" placeholder="White name" />
                     </div>
                     <div class="field">
-                        <label for="opt-side">Play As</label>
-                        <select id="opt-side">
-                            <option value="white" selected>White</option>
-                            <option value="random">Random</option>
-                            <option value="black">Black</option>
-                        </select>
+                        <label for="opt-p2-name">Black Player</label>
+                        <input id="opt-p2-name" type="text" maxlength="20" value="Player 2" placeholder="Black name" />
                     </div>
                 </div>
 
-                <div id="local-options" class="hidden">
-                    <label class="checkbox-row">
+                <div class="inline-row">
+                    <button id="btn-swap-names" class="btn btn-sm" title="Swap White and Black player names">Swap Sides</button>
+                    <label class="checkbox-row" style="flex:1;">
                         <input type="checkbox" id="opt-autoflip" />
-                        Auto-flip board each turn
+                        Auto-flip turn
                     </label>
                 </div>
 
@@ -197,6 +198,11 @@
                     Highlight Last Move
                 </label>
 
+                <label class="checkbox-row">
+                    <input type="checkbox" id="set-fx" checked />
+                    3D Capture &amp; Victory FX
+                </label>
+
                 <div class="field">
                     <label>Camera Angle</label>
                     <div class="cam-row">
@@ -207,8 +213,8 @@
                 </div>
 
                 <p class="hint-note">
-                    Controls: Drag or click a piece to move. Drag empty space to orbit camera, scroll to zoom.
-                    Right-click a square to highlight, right-drag to draw 3D arrows.
+                    Controls: Drag or click a piece to move. Drag empty space to orbit, scroll to zoom.
+                    Right-click square to mark, right-drag for 3D arrows. Shortcut: X flips board, Left/Right reviews moves.
                 </p>
             </section>
 
