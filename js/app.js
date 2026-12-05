@@ -6,20 +6,12 @@ const PIECE_GLYPHS_W = ["\u2659", "\u2658", "\u2657", "\u2656", "\u2655"];
 const PIECE_GLYPHS_B = ["\u265F", "\u265E", "\u265D", "\u265C", "\u265B"];
 
 const STATUS_MESSAGES = {
-    1: "White wins by Checkmate!",
-    2: "Black wins by Checkmate!",
+    1: "wins by Checkmate!",
+    2: "wins by Checkmate!",
     3: "Draw by Stalemate",
     4: "Draw by 50-Move Rule",
     5: "Draw by Threefold Repetition",
     6: "Draw by Insufficient Material",
-};
-
-const LEVEL_NAMES = {
-    1: "Beginner (400)",
-    2: "Casual (800)",
-    3: "Intermediate (1200)",
-    4: "Advanced (1600)",
-    5: "Master (2000+)",
 };
 
 class ChessApp {
@@ -27,26 +19,22 @@ class ChessApp {
         this.engine = null;
         this.board = null;
         this.sound = new SoundFX();
-        this.worker = null;
-        this.workerReqId = 0;
-        this.pendingWorker = new Map();
 
-        this.mode = "ai"; // "ai" | "local"
-        this.aiLevel = 3;
-        this.humanColor = 0; // 0 = White, 1 = Black
-        this.autoFlipLocal = false;
+        this.playerNames = ["Player 1", "Player 2"];
+        this.autoFlip = false;
         this.flipped = false;
 
         this.history = [];
         this.viewPly = 0;
-        this.gameOverReason = null; // string or null
-        this.pendingPromo = null; // { from, to }
-        this.aiThinking = false;
+        this.gameOverReason = null;
+        this.pendingPromo = null;
+        this.drawOfferPending = false;
 
         // Clocks (in ms)
         this.timeControl = { baseMs: 0, incMs: 0 };
         this.clocks = [0, 0];
         this.clockInterval = null;
+        this.clockPaused = false;
         this.lastTick = 0;
     }
 
@@ -61,16 +49,6 @@ class ChessApp {
             return;
         }
 
-        this.worker = new Worker("./js/ai-worker.js", { type: "module" });
-        this.worker.onmessage = (ev) => {
-            const { id, result, error } = ev.data;
-            const resolver = this.pendingWorker.get(id);
-            if (resolver) {
-                this.pendingWorker.delete(id);
-                resolver(error ? { error } : result);
-            }
-        };
-
         const viewport = document.getElementById("board-viewport");
         this.board = new ChessBoard3D(viewport, {
             canInteract: (color) => this._canHumanMove(color),
@@ -81,21 +59,16 @@ class ChessApp {
         this.startNewGame();
     }
 
-    _runWorker(fen, level) {
-        return new Promise((resolve) => {
-            const id = ++this.workerReqId;
-            this.pendingWorker.set(id, resolve);
-            this.worker.postMessage({ id, fen, level });
-        });
+    _nameFor(color) {
+        const raw = (this.playerNames[color] || "").trim();
+        if (raw) return raw;
+        return color === 0 ? "Player 1" : "Player 2";
     }
 
     _canHumanMove(pieceColor) {
-        if (this.gameOverReason || this.aiThinking || this.pendingPromo) return false;
+        if (this.gameOverReason || this.pendingPromo || this.clockPaused) return false;
         if (this.viewPly !== this.history.length) return false;
-        const side = this.engine.getSide();
-        if (pieceColor !== side) return false;
-        if (this.mode === "ai" && side !== this.humanColor) return false;
-        return true;
+        return pieceColor === this.engine.getSide();
     }
 
     startNewGame() {
@@ -104,36 +77,23 @@ class ChessApp {
         this.viewPly = 0;
         this.gameOverReason = null;
         this.pendingPromo = null;
-        this.aiThinking = false;
+        this.drawOfferPending = false;
+        this.clockPaused = false;
+        this.flipped = false;
+
         this._hidePromoModal();
+        this._hideDrawBanner();
         this._hideGameOverBanner();
-
-        const sideSel = document.getElementById("opt-side").value;
-        if (this.mode === "ai") {
-            if (sideSel === "random") {
-                this.humanColor = Math.random() < 0.5 ? 0 : 1;
-            } else {
-                this.humanColor = sideSel === "black" ? 1 : 0;
-            }
-            this.flipped = this.humanColor === 1;
-        } else {
-            this.flipped = false;
-        }
-
         this._resetClocks();
+
         this.board.clearAnnotations();
         this.board.setSelection(-1, []);
         this.board.setLastMove(-1, -1);
         this.board.setCheckSquare(-1);
-        this.board.setFlipped(this.flipped);
+        this.board.setFlipped(false);
         this.board.syncBoard(this.engine.getBoard());
 
         this._refreshAllUI();
-        this._updateEvalBar();
-
-        if (this.mode === "ai" && this.engine.getSide() !== this.humanColor) {
-            this._triggerAiMove();
-        }
     }
 
     _resetClocks() {
@@ -142,21 +102,26 @@ class ChessApp {
             this.clockInterval = null;
         }
         const tcVal = document.getElementById("opt-time").value;
+        const pauseBtn = document.getElementById("btn-pause");
+
         if (tcVal === "none") {
             this.timeControl = { baseMs: 0, incMs: 0 };
             this.clocks = [0, 0];
+            pauseBtn.classList.add("hidden");
         } else {
             const [mins, inc] = tcVal.split("+").map(Number);
             this.timeControl = { baseMs: mins * 60 * 1000, incMs: inc * 1000 };
             this.clocks = [this.timeControl.baseMs, this.timeControl.baseMs];
             this.lastTick = performance.now();
             this.clockInterval = setInterval(() => this._tickClock(), 150);
+            pauseBtn.classList.remove("hidden");
+            pauseBtn.textContent = "Pause Clock";
         }
         this._renderPlayerBars();
     }
 
     _tickClock() {
-        if (this.gameOverReason || this.timeControl.baseMs <= 0 || this.history.length === 0) {
+        if (this.gameOverReason || this.clockPaused || this.timeControl.baseMs <= 0 || this.history.length === 0) {
             this.lastTick = performance.now();
             return;
         }
@@ -166,8 +131,9 @@ class ChessApp {
         const side = this.engine.getSide();
         this.clocks[side] = Math.max(0, this.clocks[side] - dt);
         if (this.clocks[side] === 0) {
-            const winner = side === 0 ? "Black" : "White";
-            this._endGame(`${winner} wins on Time!`);
+            const winnerColor = side === 0 ? 1 : 0;
+            this.sound.playGameOver();
+            this._endGame(`${this._nameFor(winnerColor)} wins on Time!`);
         }
         this._renderClocks();
     }
@@ -177,7 +143,6 @@ class ChessApp {
         const matching = legal.filter((m) => m.to === toSq);
         if (matching.length === 0) return;
 
-        // Check if promotion (kind >= 5)
         if (matching.some((m) => m.kind >= 5)) {
             this.pendingPromo = { from: fromSq, to: toSq };
             this._showPromoModal(this.engine.getSide());
@@ -192,7 +157,8 @@ class ChessApp {
         const res = this.engine.makeMove(fromSq, toSq, promo);
         if (!res) return;
 
-        // Add increment to side that just moved
+        this._hideDrawBanner();
+
         if (this.timeControl.baseMs > 0 && this.history.length > 0) {
             this.clocks[prevSide] += this.timeControl.incMs;
         }
@@ -203,18 +169,21 @@ class ChessApp {
 
         this.board.syncBoard(this.engine.getBoard(), res);
         this.board.setLastMove(res.from, res.to);
-        this.board.setHintArrow(-1, -1);
 
         const inCheck = this.engine.getInCheck();
         const status = this.engine.getStatus();
+        const nextSide = this.engine.getSide();
+
         if (inCheck) {
-            this.board.setCheckSquare(this.engine.getKingSq(this.engine.getSide()));
+            this.board.setCheckSquare(this.engine.getKingSq(nextSide));
         } else {
             this.board.setCheckSquare(-1);
         }
 
-        // Sound effects
-        if (status !== 0) {
+        if (status === 1 || status === 2) {
+            this.sound.playVictory();
+            this.board.playVictoryEffect(this.engine.getKingSq(nextSide));
+        } else if (status !== 0) {
             this.sound.playGameOver();
         } else if (inCheck) {
             this.sound.playCheck();
@@ -229,80 +198,30 @@ class ChessApp {
         }
 
         if (status !== 0) {
-            this._endGame(STATUS_MESSAGES[status] || "Game Over");
-        } else if (this.mode === "local" && this.autoFlipLocal) {
-            this.flipped = this.engine.getSide() === 1;
+            if (status === 1) {
+                this._endGame(`${this._nameFor(0)} ${STATUS_MESSAGES[1]}`);
+            } else if (status === 2) {
+                this._endGame(`${this._nameFor(1)} ${STATUS_MESSAGES[2]}`);
+            } else {
+                this._endGame(STATUS_MESSAGES[status] || "Game Over");
+            }
+        } else if (this.autoFlip) {
+            this.flipped = nextSide === 1;
             this.board.setFlipped(this.flipped);
         }
 
         this._refreshAllUI();
-        this._updateEvalBar();
-
-        if (status === 0 && this.mode === "ai" && this.engine.getSide() !== this.humanColor) {
-            this._triggerAiMove();
-        }
-    }
-
-    async _triggerAiMove() {
-        if (this.gameOverReason) return;
-        this.aiThinking = true;
-        this._setStatusText(`AI (${LEVEL_NAMES[this.aiLevel]}) is thinking...`);
-
-        const fen = this.engine.getFen();
-        const res = await this._runWorker(fen, this.aiLevel);
-        this.aiThinking = false;
-
-        if (this.gameOverReason || this.engine.getFen() !== fen) return;
-        if (!res || res.none || res.error) return;
-
-        this._executeMove(res.from, res.to, res.promo || 0);
-    }
-
-    async _updateEvalBar() {
-        if (!this.worker || this.gameOverReason) return;
-        const fen = this.engine.getFen();
-        const res = await this._runWorker(fen, 3);
-        if (!res || res.error) return;
-
-        const fillEl = document.getElementById("eval-fill");
-        const scoreEl = document.getElementById("eval-score");
-        if (res.mate && res.mate !== 0) {
-            const pct = res.mate > 0 ? 100 : 0;
-            fillEl.style.height = `${pct}%`;
-            scoreEl.textContent = `M${Math.abs(res.mate)}`;
-        } else {
-            const cp = res.score || 0;
-            // Sigmoid mapping of centipawns to 5%..95% White bar height
-            const winProb = 1 / (1 + Math.exp(-cp / 260));
-            const pct = Math.max(4, Math.min(96, Math.round(winProb * 100)));
-            fillEl.style.height = `${pct}%`;
-            const pawns = (cp / 100).toFixed(1);
-            scoreEl.textContent = cp > 0 ? `+${pawns}` : `${pawns}`;
-        }
-    }
-
-    async showHint() {
-        if (this.gameOverReason || this.aiThinking || this.viewPly !== this.history.length) return;
-        this._setStatusText("Calculating best move hint...");
-        const fen = this.engine.getFen();
-        const res = await this._runWorker(fen, 4);
-        if (res && !res.none && !res.error && this.engine.getFen() === fen) {
-            this.board.setHintArrow(res.from, res.to);
-            this._refreshStatusLine();
-        }
     }
 
     undo() {
-        if (this.aiThinking || this.history.length === 0) return;
+        if (this.history.length === 0) return;
         if (this.viewPly !== this.history.length) {
             this.jumpToPly(this.history.length);
         }
 
-        const steps = this.mode === "ai" && this.engine.getSide() === this.humanColor && this.history.length >= 2 ? 2 : 1;
-        for (let i = 0; i < steps; i++) {
-            this.engine.undoMove();
-        }
+        this.engine.undoMove();
         this.gameOverReason = null;
+        this._hideDrawBanner();
         this._hideGameOverBanner();
         this.history = this.engine.getHistory();
         this.viewPly = this.history.length;
@@ -314,23 +233,22 @@ class ChessApp {
         this.board.setLastMove(last ? last.from : -1, last ? last.to : -1);
         this.board.setCheckSquare(this.engine.getInCheck() ? this.engine.getKingSq(this.engine.getSide()) : -1);
 
+        if (this.autoFlip) {
+            this.flipped = this.engine.getSide() === 1;
+            this.board.setFlipped(this.flipped);
+        }
+
         this._refreshAllUI();
-        this._updateEvalBar();
     }
 
     jumpToPly(ply) {
         const clamped = Math.max(0, Math.min(this.history.length, ply));
         this.viewPly = clamped;
 
-        let targetFen;
-        if (clamped === 0) {
-            targetFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-        } else {
-            targetFen = this.history[clamped - 1].fen;
-        }
+        const targetFen = clamped === 0
+            ? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            : this.history[clamped - 1].fen;
 
-        // Use a temporary board read or load FEN? Wait: if we call setFen on main engine, it clears history!
-        // Instead, parse board directly from FEN in JS for history preview, keeping live Rust engine intact!
         const boardBytes = this._fenToBoardBytes(targetFen);
         this.board.setSelection(-1, []);
         this.board.syncBoard(boardBytes);
@@ -373,14 +291,31 @@ class ChessApp {
 
     _endGame(reason) {
         this.gameOverReason = reason;
+        this._hideDrawBanner();
         this._setStatusText(reason);
         const banner = document.getElementById("gameover-banner");
         document.getElementById("gameover-text").textContent = reason;
         banner.classList.remove("hidden");
+        this._renderPlayerBars();
     }
 
     _hideGameOverBanner() {
         document.getElementById("gameover-banner").classList.add("hidden");
+    }
+
+    _showDrawBanner() {
+        if (this.gameOverReason || this.pendingPromo) return;
+        const sender = this.engine.getSide();
+        const receiver = sender === 0 ? 1 : 0;
+        this.drawOfferPending = true;
+        document.getElementById("draw-banner-text").textContent =
+            `${this._nameFor(receiver)}: accept draw from ${this._nameFor(sender)}?`;
+        document.getElementById("draw-banner").classList.remove("hidden");
+    }
+
+    _hideDrawBanner() {
+        this.drawOfferPending = false;
+        document.getElementById("draw-banner")?.classList.add("hidden");
     }
 
     _showPromoModal(color) {
@@ -404,17 +339,27 @@ class ChessApp {
     }
 
     _refreshStatusLine() {
+        const dotEl = document.getElementById("status-dot");
+        const side = this.engine.getSide();
+        if (dotEl) {
+            dotEl.classList.toggle("is-black", side === 1);
+        }
+
         if (this.gameOverReason) {
             this._setStatusText(this.gameOverReason);
+            return;
+        }
+        if (this.clockPaused) {
+            this._setStatusText(`Paused - ${this._nameFor(side)} to move`);
             return;
         }
         if (this.viewPly !== this.history.length) {
             this._setStatusText(`Reviewing move ${this.viewPly}/${this.history.length} (Click >| for Live)`);
             return;
         }
-        const side = this.engine.getSide() === 0 ? "White" : "Black";
-        const chk = this.engine.getInCheck() ? " (Check!)" : "";
-        this._setStatusText(`${side} to move${chk}`);
+        const sideColor = side === 0 ? "White" : "Black";
+        const chk = this.engine.getInCheck() ? " - Check!" : "";
+        this._setStatusText(`${this._nameFor(side)} (${sideColor}) to move${chk}`);
     }
 
     _setStatusText(txt) {
@@ -432,17 +377,17 @@ class ChessApp {
     }
 
     _fillPlayerBar(slot, color, cap) {
+        const barEl = document.getElementById(`player-${slot}-bar`);
         const nameEl = document.getElementById(`player-${slot}-name`);
         const capEl = document.getElementById(`player-${slot}-captured`);
         const advEl = document.getElementById(`player-${slot}-adv`);
 
-        if (this.mode === "ai") {
-            nameEl.textContent = color === this.humanColor ? "You" : `Rust AI - ${LEVEL_NAMES[this.aiLevel]}`;
-        } else {
-            nameEl.textContent = color === 0 ? "Player 1 (White)" : "Player 2 (Black)";
-        }
+        const colorLabel = color === 0 ? "White" : "Black";
+        nameEl.textContent = `${this._nameFor(color)} (${colorLabel})`;
 
-        // Pieces captured BY this color
+        const isTurn = !this.gameOverReason && this.engine.getSide() === color;
+        barEl?.classList.toggle("is-turn", isTurn);
+
         const counts = color === 0 ? cap.w : cap.b;
         const glyphs = color === 0 ? PIECE_GLYPHS_B : PIECE_GLYPHS_W;
         let str = "";
@@ -467,7 +412,7 @@ class ChessApp {
             } else {
                 el.classList.remove("hidden");
                 el.textContent = this._fmtClock(this.clocks[c]);
-                el.classList.toggle("active", !this.gameOverReason && side === c);
+                el.classList.toggle("active", !this.gameOverReason && !this.clockPaused && side === c);
             }
         }
     }
@@ -509,6 +454,13 @@ class ChessApp {
         listEl.scrollTop = listEl.scrollHeight;
     }
 
+    _formatPgnWithNames() {
+        const base = this.engine.getPgn();
+        const w = this._nameFor(0).replace(/"/g, "'");
+        const b = this._nameFor(1).replace(/"/g, "'");
+        return base.replace("[Site \"Local PC\"]\n", `[Site "Local PC"]\n[White "${w}"]\n[Black "${b}"]\n`);
+    }
+
     _bindDom() {
         // Tabs
         document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -536,16 +488,22 @@ class ChessApp {
             this._hidePromoModal();
         });
 
+        // Draw offer banner
+        document.getElementById("btn-draw").addEventListener("click", () => this._showDrawBanner());
+        document.getElementById("btn-draw-accept").addEventListener("click", () => {
+            if (this.gameOverReason) return;
+            this.sound.playGameOver();
+            this._endGame("Draw by Mutual Agreement");
+        });
+        document.getElementById("btn-draw-decline").addEventListener("click", () => this._hideDrawBanner());
+
         // Action buttons
         document.getElementById("btn-new-game").addEventListener("click", () => {
-            this.mode = document.getElementById("opt-mode").value;
-            this.aiLevel = Number(document.getElementById("opt-level").value);
-            this.autoFlipLocal = document.getElementById("opt-autoflip").checked;
+            this.autoFlip = document.getElementById("opt-autoflip").checked;
             this.startNewGame();
         });
         document.getElementById("btn-gameover-new").addEventListener("click", () => this.startNewGame());
         document.getElementById("btn-undo").addEventListener("click", () => this.undo());
-        document.getElementById("btn-hint").addEventListener("click", () => this.showHint());
         document.getElementById("btn-flip").addEventListener("click", () => {
             this.flipped = !this.flipped;
             this.board.setFlipped(this.flipped);
@@ -553,16 +511,62 @@ class ChessApp {
         });
         document.getElementById("btn-resign").addEventListener("click", () => {
             if (this.gameOverReason) return;
-            const loser = this.mode === "ai" ? (this.humanColor === 0 ? "White" : "Black") : (this.engine.getSide() === 0 ? "White" : "Black");
-            const winner = loser === "White" ? "Black" : "White";
-            this.sound.playGameOver();
-            this._endGame(`${winner} wins by Resignation`);
+            const loserColor = this.engine.getSide();
+            const winnerColor = loserColor === 0 ? 1 : 0;
+            this.sound.playVictory();
+            this.board.playVictoryEffect(this.engine.getKingSq(loserColor));
+            this._endGame(`${this._nameFor(winnerColor)} wins by Resignation`);
+        });
+
+        const pauseBtn = document.getElementById("btn-pause");
+        pauseBtn.addEventListener("click", () => {
+            if (this.gameOverReason || this.timeControl.baseMs <= 0) return;
+            this.clockPaused = !this.clockPaused;
+            this.lastTick = performance.now();
+            pauseBtn.textContent = this.clockPaused ? "Resume Clock" : "Pause Clock";
+            this._renderClocks();
+            this._refreshStatusLine();
         });
 
         const soundBtn = document.getElementById("btn-sound");
         soundBtn.addEventListener("click", () => {
             this.sound.enabled = !this.sound.enabled;
             soundBtn.textContent = this.sound.enabled ? "Sound: ON" : "Sound: OFF";
+        });
+
+        // Player names & side swap
+        const p1Input = document.getElementById("opt-p1-name");
+        const p2Input = document.getElementById("opt-p2-name");
+        const syncNames = () => {
+            this.playerNames[0] = p1Input.value;
+            this.playerNames[1] = p2Input.value;
+            this._renderPlayerBars();
+            this._refreshStatusLine();
+        };
+        p1Input.addEventListener("input", syncNames);
+        p2Input.addEventListener("input", syncNames);
+
+        document.getElementById("btn-swap-names").addEventListener("click", () => {
+            const tmp = p1Input.value;
+            p1Input.value = p2Input.value;
+            p2Input.value = tmp;
+            syncNames();
+        });
+
+        document.getElementById("opt-autoflip").addEventListener("change", (e) => {
+            this.autoFlip = e.target.checked;
+            if (this.autoFlip && !this.gameOverReason) {
+                this.flipped = this.engine.getSide() === 1;
+                this.board.setFlipped(this.flipped);
+                this._renderPlayerBars();
+            }
+        });
+
+        document.getElementById("opt-time").addEventListener("change", () => {
+            if (this.history.length === 0 && !this.gameOverReason) {
+                this.clockPaused = false;
+                this._resetClocks();
+            }
         });
 
         // History nav
@@ -585,7 +589,7 @@ class ChessApp {
             }
         });
 
-        // Settings
+        // Appearance settings
         document.getElementById("set-board-theme").addEventListener("change", (e) => {
             this.board.setBoardTheme(e.target.value);
         });
@@ -604,15 +608,11 @@ class ChessApp {
         document.getElementById("set-lastmove").addEventListener("change", (e) => {
             this.board.setHighlightLastMove(e.target.checked);
         });
+        document.getElementById("set-fx").addEventListener("change", (e) => {
+            this.board.setEnableFx(e.target.checked);
+        });
         document.querySelectorAll("[data-cam]").forEach((btn) => {
             btn.addEventListener("click", () => this.board.setCameraPreset(btn.dataset.cam));
-        });
-
-        // Mode toggle hides/shows AI options
-        document.getElementById("opt-mode").addEventListener("change", (e) => {
-            const isAi = e.target.value === "ai";
-            document.getElementById("ai-options").classList.toggle("hidden", !isAi);
-            document.getElementById("local-options").classList.toggle("hidden", isAi);
         });
 
         // PGN / FEN
@@ -622,16 +622,16 @@ class ChessApp {
             navigator.clipboard?.writeText(fen).catch(() => {});
         });
         document.getElementById("btn-copy-pgn").addEventListener("click", () => {
-            const pgn = this.engine.getPgn();
+            const pgn = this._formatPgnWithNames();
             document.getElementById("io-text").value = pgn;
             navigator.clipboard?.writeText(pgn).catch(() => {});
         });
         document.getElementById("btn-dl-pgn").addEventListener("click", () => {
-            const pgn = this.engine.getPgn();
+            const pgn = this._formatPgnWithNames();
             const blob = new Blob([pgn], { type: "text/plain" });
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = "chess-3d-game.pgn";
+            a.download = "chess-3d-local.pgn";
             a.click();
             URL.revokeObjectURL(a.href);
         });
@@ -646,6 +646,7 @@ class ChessApp {
                 return;
             }
             this.gameOverReason = null;
+            this._hideDrawBanner();
             this._hideGameOverBanner();
             this.history = this.engine.getHistory();
             this.viewPly = this.history.length;
@@ -656,7 +657,6 @@ class ChessApp {
             this.board.setLastMove(last ? last.from : -1, last ? last.to : -1);
             this.board.setCheckSquare(this.engine.getInCheck() ? this.engine.getKingSq(this.engine.getSide()) : -1);
             this._refreshAllUI();
-            this._updateEvalBar();
         });
     }
 }

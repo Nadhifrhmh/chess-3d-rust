@@ -116,11 +116,6 @@ export class ChessWasm {
         return this.exports.engine_undo_move() === 1;
     }
 
-    searchBest(level = 3) {
-        const len = this.exports.engine_search_best(level);
-        return JSON.parse(this._readStr(len));
-    }
-
     getCapturedMaterial() {
         const len = this.exports.engine_get_captured_material();
         return JSON.parse(this._readStr(len));

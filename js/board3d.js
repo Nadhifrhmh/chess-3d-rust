@@ -114,12 +114,18 @@ export class ChessBoard3D {
         this.coordMode = "inside"; // inside | outside | none
         this.showLegalMoves = true;
         this.highlightLastMove = true;
+        this.enableFx = true;
         this.animSpeed = "normal";
         this.flipped = false;
 
         this.pieceFactory = new PieceFactory();
         this.pieceMeshes = new Array(64).fill(null);
+        this.activePieceMeshes = [];
         this.animations = [];
+        this.landBounces = [];
+        this.capturedPopOuts = [];
+        this.particles = [];
+        this.shockRings = [];
 
         this.selectedSq = -1;
         this.legalMoves = []; // [{to, kind, capture}]
@@ -129,10 +135,13 @@ export class ChessBoard3D {
 
         this.userHighlights = new Set();
         this.userArrows = []; // [{from, to}]
-        this.hintArrow = null; // {from, to}
 
         this.dragState = null;
         this.rightStartSq = -1;
+        this._tmpVecA = new THREE.Vector3();
+        this._tmpVecB = new THREE.Vector3();
+        this._tmpSphericalA = new THREE.Spherical();
+        this._tmpSphericalB = new THREE.Spherical();
 
         this._initScene();
         this._buildBoard();
@@ -424,7 +433,11 @@ export class ChessBoard3D {
 
         this.userHighlightGroup = new THREE.Group();
         this.arrowGroup = new THREE.Group();
-        this.overlayGroup.add(this.userHighlightGroup, this.arrowGroup);
+        this.fxGroup = new THREE.Group();
+        this.overlayGroup.add(this.userHighlightGroup, this.arrowGroup, this.fxGroup);
+        this.particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+        this.shockRingGeo = new THREE.RingGeometry(0.24, 0.35, 32);
+        this.shockRingGeo.rotateX(-Math.PI / 2);
         this.userHighlightGeo = tileGeo;
         this.userHighlightMat = new THREE.MeshBasicMaterial({
             color: 0xf43f5e,
@@ -466,14 +479,20 @@ export class ChessBoard3D {
         this._refreshLastMove();
     }
 
+    setEnableFx(v) {
+        this.enableFx = v;
+        if (!v) this._clearEffects();
+    }
+
     setAnimSpeed(speed) {
         this.animSpeed = speed;
     }
 
     setFlipped(flipped) {
+        if (this.flipped === flipped) return;
         this.flipped = flipped;
         this._rebuildCoordinates();
-        this.setCameraPreset("classic");
+        this._animateCameraSpherical(null, Math.PI, true);
     }
 
     setCameraPreset(preset) {
@@ -486,12 +505,115 @@ export class ChessBoard3D {
         } else {
             targetPos = new THREE.Vector3(0, 8.8, 7.6 * sign);
         }
+        this._animateCameraSpherical(targetPos, 0, false);
+    }
+
+    _animateCameraSpherical(targetPos, rotateDeltaTheta, preserveDistance) {
+        const startSph = new THREE.Spherical().setFromVector3(this.camera.position);
+        let endSph;
+        if (preserveDistance) {
+            endSph = startSph.clone();
+            endSph.theta = startSph.theta + rotateDeltaTheta;
+        } else {
+            endSph = new THREE.Spherical().setFromVector3(targetPos);
+            // Take shortest angular wrap around Y
+            let dTheta = endSph.theta - startSph.theta;
+            while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+            while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+            endSph.theta = startSph.theta + dTheta;
+        }
         this.cameraAnim = {
-            startPos: this.camera.position.clone(),
-            endPos: targetPos,
+            startRadius: startSph.radius,
+            startPhi: startSph.phi,
+            startTheta: startSph.theta,
+            endRadius: endSph.radius,
+            endPhi: endSph.phi,
+            endTheta: endSph.theta,
             startTime: performance.now(),
-            duration: 380,
+            duration: 420,
         };
+    }
+
+    _refreshActivePieceCache() {
+        this.activePieceMeshes.length = 0;
+        for (let i = 0; i < 64; i++) {
+            const m = this.pieceMeshes[i];
+            if (m) this.activePieceMeshes.push(m);
+        }
+    }
+
+    _clearEffects() {
+        for (const p of this.particles) {
+            this.fxGroup.remove(p.mesh);
+            p.mesh.material.dispose();
+        }
+        this.particles.length = 0;
+        for (const r of this.shockRings) {
+            this.fxGroup.remove(r.mesh);
+            r.mesh.material.dispose();
+        }
+        this.shockRings.length = 0;
+        for (const c of this.capturedPopOuts) {
+            this.scene.remove(c.mesh);
+        }
+        this.capturedPopOuts.length = 0;
+        this.landBounces.length = 0;
+        for (const m of this.pieceMeshes) {
+            if (m) m.scale.set(1, 1, 1);
+        }
+    }
+
+    _spawnBurst(worldPos, count, colorHex, heightBoost = 0.25) {
+        if (!this.enableFx || this.animSpeed === "instant") return;
+        const now = performance.now();
+        for (let i = 0; i < count; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: Array.isArray(colorHex) ? colorHex[i % colorHex.length] : colorHex,
+                transparent: true,
+                opacity: 0.95,
+            });
+            const mesh = new THREE.Mesh(this.particleGeo, mat);
+            mesh.position.set(worldPos.x, heightBoost, worldPos.z);
+            const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+            const speed = 1.6 + Math.random() * 2.4;
+            const vy = 2.6 + Math.random() * 2.8;
+            this.fxGroup.add(mesh);
+            this.particles.push({
+                mesh,
+                vx: Math.cos(angle) * speed,
+                vy,
+                vz: Math.sin(angle) * speed,
+                start: now,
+                duration: 420 + Math.random() * 240,
+            });
+        }
+    }
+
+    _spawnShockRing(worldPos, colorHex, maxScale = 1.9, duration = 380) {
+        if (!this.enableFx || this.animSpeed === "instant") return;
+        const mat = new THREE.MeshBasicMaterial({
+            color: colorHex,
+            transparent: true,
+            opacity: 0.85,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(this.shockRingGeo, mat);
+        mesh.position.set(worldPos.x, 0.025, worldPos.z);
+        this.fxGroup.add(mesh);
+        this.shockRings.push({
+            mesh,
+            maxScale,
+            start: performance.now(),
+            duration,
+        });
+    }
+
+    playVictoryEffect(kingSq = -1) {
+        if (!this.enableFx) return;
+        const center = kingSq >= 0 ? sqToWorld(kingSq) : new THREE.Vector3(0, 0, 0);
+        this._spawnShockRing(center, 0xfacc15, 3.2, 700);
+        this._spawnBurst(center, 36, [0xfacc15, 0x81b64c, 0x38bdf8, 0xf8fafc], 0.45);
     }
 
     syncBoard(boardBytes, animMove = null) {
@@ -499,8 +621,13 @@ export class ChessBoard3D {
             a.mesh.position.copy(a.to);
             a.mesh.rotation.x = 0;
             a.mesh.rotation.z = 0;
+            a.mesh.scale.set(1, 1, 1);
         }
         this.animations = [];
+        for (const b of this.landBounces) {
+            b.mesh.scale.set(1, 1, 1);
+        }
+        this.landBounces.length = 0;
         const dur = ANIM_DURATIONS[this.animSpeed] ?? 200;
 
         // If we have an animated move and board is already populated, animate smoothly
@@ -511,24 +638,25 @@ export class ChessBoard3D {
             const capturedMesh = this.pieceMeshes[toSq];
 
             if (capturedMesh) {
-                this.scene.remove(capturedMesh);
                 this.pieceMeshes[toSq] = null;
+                this._animateCapturedOut(capturedMesh);
             }
 
             // En passant capture removal
             if (animMove.kind === 2) {
                 const epCapSq = fromSq < toSq ? toSq - 8 : toSq + 8;
-                if (this.pieceMeshes[epCapSq]) {
-                    this.scene.remove(this.pieceMeshes[epCapSq]);
+                const epMesh = this.pieceMeshes[epCapSq];
+                if (epMesh) {
                     this.pieceMeshes[epCapSq] = null;
+                    this._animateCapturedOut(epMesh);
                 }
             }
 
             if (movingMesh) {
                 const destCode = boardBytes[toSq];
                 let finalMesh = movingMesh;
-                // Handle promotion replacement
-                if (destCode !== movingMesh.userData.pieceCode) {
+                const promoted = destCode !== movingMesh.userData.pieceCode;
+                if (promoted) {
                     this.scene.remove(movingMesh);
                     finalMesh = this.pieceFactory.createPiece(destCode);
                     finalMesh.position.copy(movingMesh.position);
@@ -545,6 +673,7 @@ export class ChessBoard3D {
                     arc: isKnight ? 1.15 : 0.35,
                     start: performance.now(),
                     duration: dur,
+                    promoted,
                 });
 
                 // Castling rook animation
@@ -563,14 +692,17 @@ export class ChessBoard3D {
                             arc: 0.25,
                             start: performance.now(),
                             duration: dur,
+                            promoted: false,
                         });
                     }
                 }
+                this._refreshActivePieceCache();
                 return;
             }
         }
 
         // Full rebuild
+        this._clearEffects();
         for (let sq = 0; sq < 64; sq++) {
             const old = this.pieceMeshes[sq];
             const code = boardBytes[sq];
@@ -578,6 +710,7 @@ export class ChessBoard3D {
                 old.position.copy(sqToWorld(sq));
                 old.rotation.x = 0;
                 old.rotation.z = 0;
+                old.scale.set(1, 1, 1);
                 continue;
             }
             if (old) {
@@ -591,6 +724,24 @@ export class ChessBoard3D {
                 this.pieceMeshes[sq] = mesh;
             }
         }
+        this._refreshActivePieceCache();
+    }
+
+    _animateCapturedOut(mesh) {
+        if (!this.enableFx || this.animSpeed === "instant") {
+            this.scene.remove(mesh);
+            return;
+        }
+        const pos = mesh.position.clone();
+        const capColor = mesh.userData.color === 0 ? 0xfacc15 : 0xf43f5e;
+        this._spawnShockRing(pos, capColor, 1.75, 320);
+        this._spawnBurst(pos, 14, [capColor, 0xf8fafc, 0xfb923c], 0.35);
+        this.capturedPopOuts.push({
+            mesh,
+            start: performance.now(),
+            duration: 210,
+            startY: pos.y,
+        });
     }
 
     setLastMove(from, to) {
@@ -656,15 +807,9 @@ export class ChessBoard3D {
         }
     }
 
-    setHintArrow(from, to) {
-        this.hintArrow = from >= 0 && to >= 0 ? { from, to } : null;
-        this._rebuildArrows();
-    }
-
     clearAnnotations() {
         this.userHighlights.clear();
         this.userArrows = [];
-        this.hintArrow = null;
         this._rebuildUserHighlights();
         this._rebuildArrows();
     }
@@ -689,9 +834,6 @@ export class ChessBoard3D {
         }
         for (const a of this.userArrows) {
             this._addArrowMesh(a.from, a.to, 0xf97316, 0.78);
-        }
-        if (this.hintArrow) {
-            this._addArrowMesh(this.hintArrow.from, this.hintArrow.to, 0x22c55e, 0.86);
         }
     }
 
@@ -764,18 +906,15 @@ export class ChessBoard3D {
 
     _raycastSquare(ev) {
         this.raycaster.setFromCamera(this._pointerNDC(ev), this.camera);
-        // Check pieces first, then board plane
-        const activeMeshes = this.pieceMeshes.filter((m) => m !== null);
-        const pieceHits = this.raycaster.intersectObjects(activeMeshes, true);
+        const pieceHits = this.raycaster.intersectObjects(this.activePieceMeshes, true);
         if (pieceHits.length > 0) {
             let obj = pieceHits[0].object;
             while (obj.parent && obj.parent !== this.scene) obj = obj.parent;
             const idx = this.pieceMeshes.indexOf(obj);
             if (idx >= 0) return idx;
         }
-        const pt = new THREE.Vector3();
-        if (this.raycaster.ray.intersectPlane(this.boardPlane, pt)) {
-            return worldToSq(pt.x, pt.z);
+        if (this.raycaster.ray.intersectPlane(this.boardPlane, this._tmpVecA)) {
+            return worldToSq(this._tmpVecA.x, this._tmpVecA.z);
         }
         return -1;
     }
@@ -837,19 +976,29 @@ export class ChessBoard3D {
         });
 
         dom.addEventListener("pointermove", (ev) => {
-            if (!this.dragState) return;
+            if (!this.dragState) {
+                const sq = this._raycastSquare(ev);
+                if (sq >= 0 && this.selectedSq >= 0 && this.legalMoves.some((m) => m.to === sq)) {
+                    dom.style.cursor = "pointer";
+                } else if (sq >= 0 && this.pieceMeshes[sq] && this.callbacks.canInteract(this.pieceMeshes[sq].userData.color)) {
+                    dom.style.cursor = "grab";
+                } else {
+                    dom.style.cursor = "default";
+                }
+                return;
+            }
             const dx = ev.clientX - this.dragState.startX;
             const dy = ev.clientY - this.dragState.startY;
             if (!this.dragState.isDragging && Math.hypot(dx, dy) > 5) {
                 this.dragState.isDragging = true;
                 this.dragShadow.visible = true;
+                dom.style.cursor = "grabbing";
             }
             if (this.dragState.isDragging) {
                 this.raycaster.setFromCamera(this._pointerNDC(ev), this.camera);
-                const pt = new THREE.Vector3();
-                if (this.raycaster.ray.intersectPlane(this.dragPlane, pt)) {
-                    const cx = THREE.MathUtils.clamp(pt.x, -4.3, 4.3);
-                    const cz = THREE.MathUtils.clamp(pt.z, -4.3, 4.3);
+                if (this.raycaster.ray.intersectPlane(this.dragPlane, this._tmpVecA)) {
+                    const cx = THREE.MathUtils.clamp(this._tmpVecA.x, -4.3, 4.3);
+                    const cz = THREE.MathUtils.clamp(this._tmpVecA.z, -4.3, 4.3);
                     this.dragState.targetPos.set(cx, LIFT_HEIGHT, cz);
 
                     const sq = worldToSq(cx, cz);
@@ -899,6 +1048,7 @@ export class ChessBoard3D {
             this.controls.enabled = true;
             this.hoverMesh.visible = false;
             this.dragShadow.visible = false;
+            dom.style.cursor = "default";
             if (dom.hasPointerCapture(ev.pointerId)) {
                 dom.releasePointerCapture(ev.pointerId);
             }
@@ -944,43 +1094,57 @@ export class ChessBoard3D {
     _animateLoop() {
         requestAnimationFrame(() => this._animateLoop());
         const now = performance.now();
+        const dt = this._lastFrameTime ? Math.min(0.05, (now - this._lastFrameTime) / 1000) : 0.016;
+        this._lastFrameTime = now;
 
-        // Smooth camera preset / flip animation
+        // Smooth spherical camera orbit / preset transition
         if (this.cameraAnim) {
-            const t = Math.min(1, (now - this.cameraAnim.startTime) / this.cameraAnim.duration);
-            const ease = 1 - Math.pow(1 - t, 3);
-            this.camera.position.lerpVectors(this.cameraAnim.startPos, this.cameraAnim.endPos, ease);
-            if (t >= 1) this.cameraAnim = null;
+            const c = this.cameraAnim;
+            const t = Math.min(1, (now - c.startTime) / c.duration);
+            const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            const r = THREE.MathUtils.lerp(c.startRadius, c.endRadius, ease);
+            const phi = THREE.MathUtils.lerp(c.startPhi, c.endPhi, ease);
+            const theta = THREE.MathUtils.lerp(c.startTheta, c.endTheta, ease);
+            this._tmpSphericalA.set(r, phi, theta);
+            this.camera.position.setFromSpherical(this._tmpSphericalA);
+            this.camera.lookAt(this.controls.target);
+            if (t >= 1) {
+                this.cameraAnim = null;
+                this.controls.update();
+            }
+        } else {
+            this.controls.update();
         }
 
-        // Smooth piece drag lift + tilt
+        // Smooth piece drag lift + velocity tilt
         if (this.dragState) {
             const m = this.dragState.mesh;
             const prevX = m.position.x;
             const prevZ = m.position.z;
-            m.position.lerp(this.dragState.targetPos, 0.36);
+            m.position.lerp(this.dragState.targetPos, 0.38);
             const vx = m.position.x - prevX;
             const vz = m.position.z - prevZ;
-            m.rotation.z = THREE.MathUtils.clamp(-vx * 0.45, -0.22, 0.22);
-            m.rotation.x = THREE.MathUtils.clamp(vz * 0.45, -0.22, 0.22);
+            m.rotation.z = THREE.MathUtils.clamp(-vx * 0.48, -0.24, 0.24);
+            m.rotation.x = THREE.MathUtils.clamp(vz * 0.48, -0.24, 0.24);
             if (this.dragShadow.visible) {
                 this.dragShadow.position.set(m.position.x, 0.01, m.position.z);
             }
         } else {
-            // Subtle hover lift for click-selected piece
+            // Subtle breathing hover lift for click-selected piece
+            const bob = Math.sin(now * 0.0055) * 0.032;
             for (let sq = 0; sq < 64; sq++) {
                 const m = this.pieceMeshes[sq];
                 if (!m) continue;
                 const isAnimating = this.animations.some((a) => a.mesh === m);
                 if (isAnimating) continue;
-                const targetY = sq === this.selectedSq ? SELECT_HEIGHT : 0;
-                m.position.y += (targetY - m.position.y) * 0.25;
+                const targetY = sq === this.selectedSq ? SELECT_HEIGHT + bob : 0;
+                m.position.y += (targetY - m.position.y) * 0.26;
                 m.rotation.x *= 0.8;
                 m.rotation.z *= 0.8;
             }
         }
 
-        // Active move animations
+        // Active piece move animations
         for (let i = this.animations.length - 1; i >= 0; i--) {
             const a = this.animations[i];
             const t = Math.min(1, (now - a.start) / a.duration);
@@ -991,16 +1155,83 @@ export class ChessBoard3D {
                 a.mesh.position.copy(a.to);
                 a.mesh.rotation.x = 0;
                 a.mesh.rotation.z = 0;
+                if (this.enableFx) {
+                    this.landBounces.push({ mesh: a.mesh, start: now, duration: a.promoted ? 180 : 100 });
+                    if (a.promoted) {
+                        this._spawnShockRing(a.to, 0xfacc15, 2.0, 420);
+                        this._spawnBurst(a.to, 12, [0xfacc15, 0xfef08a], 0.5);
+                    }
+                }
                 this.animations.splice(i, 1);
             }
         }
 
-        // Pulse check highlight
-        if (this.checkMesh.visible) {
-            this.checkMat.opacity = 0.45 + 0.25 * Math.sin(now * 0.008);
+        // Subtle squash-and-settle landing bounce
+        for (let i = this.landBounces.length - 1; i >= 0; i--) {
+            const b = this.landBounces[i];
+            const t = Math.min(1, (now - b.start) / b.duration);
+            const s = Math.sin(t * Math.PI);
+            b.mesh.scale.set(1 + s * 0.07, 1 - s * 0.12, 1 + s * 0.07);
+            if (t >= 1) {
+                b.mesh.scale.set(1, 1, 1);
+                this.landBounces.splice(i, 1);
+            }
         }
 
-        this.controls.update();
+        // Captured pieces pop-out shrink & spin
+        for (let i = this.capturedPopOuts.length - 1; i >= 0; i--) {
+            const c = this.capturedPopOuts[i];
+            const t = Math.min(1, (now - c.start) / c.duration);
+            const s = Math.max(0.01, 1 - t * t);
+            c.mesh.scale.setScalar(s);
+            c.mesh.position.y = c.startY + t * 0.85;
+            c.mesh.rotation.y += dt * 11;
+            if (t >= 1) {
+                this.scene.remove(c.mesh);
+                this.capturedPopOuts.splice(i, 1);
+            }
+        }
+
+        // Particle burst physics
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            const t = Math.min(1, (now - p.start) / p.duration);
+            p.vy -= 11.5 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y = Math.max(0.03, p.mesh.position.y + p.vy * dt);
+            p.mesh.position.z += p.vz * dt;
+            p.mesh.rotation.x += dt * 7;
+            p.mesh.rotation.y += dt * 9;
+            p.mesh.scale.setScalar(1 - t * 0.7);
+            p.mesh.material.opacity = 1 - t;
+            if (t >= 1) {
+                this.fxGroup.remove(p.mesh);
+                p.mesh.material.dispose();
+                this.particles.splice(i, 1);
+            }
+        }
+
+        // Expanding shockwave rings
+        for (let i = this.shockRings.length - 1; i >= 0; i--) {
+            const r = this.shockRings[i];
+            const t = Math.min(1, (now - r.start) / r.duration);
+            const ease = 1 - Math.pow(1 - t, 2);
+            r.mesh.scale.setScalar(0.5 + ease * r.maxScale);
+            r.mesh.material.opacity = (1 - t) * 0.85;
+            if (t >= 1) {
+                this.fxGroup.remove(r.mesh);
+                r.mesh.material.dispose();
+                this.shockRings.splice(i, 1);
+            }
+        }
+
+        // Pulse check highlight & subtle alert scale
+        if (this.checkMesh.visible) {
+            this.checkMat.opacity = 0.42 + 0.3 * Math.sin(now * 0.0085);
+            const pulseScale = 1 + 0.04 * Math.sin(now * 0.0085);
+            this.checkMesh.scale.set(pulseScale, 1, pulseScale);
+        }
+
         this.renderer.render(this.scene, this.camera);
     }
 }

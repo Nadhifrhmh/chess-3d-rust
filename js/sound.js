@@ -67,4 +67,11 @@ export class SoundFX {
         this._tone(330, 0.14, "triangle", 0.15, null, 0.12);
         this._tone(262, 0.28, "triangle", 0.18, null, 0.24);
     }
+
+    playVictory() {
+        this._tone(523.25, 0.11, "triangle", 0.16, null, 0);
+        this._tone(659.25, 0.11, "triangle", 0.16, null, 0.09);
+        this._tone(783.99, 0.13, "triangle", 0.17, null, 0.18);
+        this._tone(1046.5, 0.28, "sine", 0.19, null, 0.27);
+    }
 }
