@@ -36,7 +36,7 @@ class ChessApp {
         };
 
         this.playerNames = ["Player 1", "Player 2"];
-        this.autoFlip = true;
+        this.autoFlip = false;
         this.flipped = false;
 
         this.history = [];
