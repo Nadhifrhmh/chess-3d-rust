@@ -339,6 +339,8 @@ body {
     max-width: 100%;
     margin: 0 auto;
     background: var(--b2d-frame, #262421);
+    border-radius: 3px;
+    overflow: hidden;
     touch-action: none;
 }
 
@@ -379,7 +381,7 @@ body {
     content: "";
     position: absolute;
     inset: 0;
-    background: var(--b2d-last, #f5f682);
+    background: var(--b2d-last, #ffff33);
     opacity: 0.5;
     pointer-events: none;
 }
@@ -430,10 +432,10 @@ body {
 
 .b2d-coord-rank {
     position: absolute;
-    top: 3px;
-    left: 4px;
-    font-size: clamp(9px, 1.5vw, 12px);
-    font-weight: 700;
+    top: 4px;
+    left: 5px;
+    font-size: clamp(10px, 1.5vw, 13px);
+    font-weight: 600;
     line-height: 1;
     pointer-events: none;
     z-index: 2;
@@ -441,10 +443,10 @@ body {
 
 .b2d-coord-file {
     position: absolute;
-    bottom: 2px;
-    right: 4px;
-    font-size: clamp(9px, 1.5vw, 12px);
-    font-weight: 700;
+    bottom: 3px;
+    right: 5px;
+    font-size: clamp(10px, 1.5vw, 13px);
+    font-weight: 600;
     line-height: 1;
     pointer-events: none;
     z-index: 2;
