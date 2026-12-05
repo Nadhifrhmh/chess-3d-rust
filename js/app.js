@@ -36,7 +36,7 @@ class ChessApp {
         };
 
         this.playerNames = ["Player 1", "Player 2"];
-        this.autoFlip = false;
+        this.autoFlip = true;
         this.flipped = false;
 
         this.history = [];
@@ -756,6 +756,16 @@ class ChessApp {
         });
 
         // Appearance settings (apply to active and inactive board pref cache)
+        const bgCanvas = document.getElementById("ambient-bg");
+        this.ambientBg = bgCanvas ? new AmbientBackground(bgCanvas) : null;
+        const bgSelect = document.getElementById("set-bg-theme");
+        if (bgSelect) {
+            this.ambientBg?.setTheme(bgSelect.value);
+            bgSelect.addEventListener("change", (e) => {
+                this.ambientBg?.setTheme(e.target.value);
+            });
+        }
+
         document.getElementById("set-board-theme").addEventListener("change", (e) => {
             this.boardPrefs.boardTheme = e.target.value;
             Object.values(this.boards).forEach((b) => b?.setBoardTheme(e.target.value));
@@ -860,3 +870,88 @@ window.addEventListener("DOMContentLoaded", () => {
     app.start();
     registerOfflineServiceWorker();
 });
+
+
+class AmbientBackground {
+    constructor(canvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext("2d");
+        this.theme = "garden";
+        this.particles = [];
+        this.rafId = null;
+        this._resize = () => this.resize();
+        window.addEventListener("resize", this._resize);
+        this.resize();
+    }
+
+    resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        this.w = window.innerWidth;
+        this.h = window.innerHeight;
+        this.canvas.width = Math.floor(this.w * dpr);
+        this.canvas.height = Math.floor(this.h * dpr);
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    setTheme(theme) {
+        this.theme = theme || "solid";
+        this.particles = [];
+        if (this.theme === "solid") {
+            if (this.rafId) {
+                cancelAnimationFrame(this.rafId);
+                this.rafId = null;
+            }
+            this.ctx.clearRect(0, 0, this.w, this.h);
+            return;
+        }
+        const count = this.theme === "stars" ? 45 : 22;
+        for (let i = 0; i < count; i++) {
+            this.particles.push({
+                x: Math.random() * this.w,
+                y: Math.random() * this.h,
+                r: this.theme === "aurora" ? 90 + Math.random() * 140 : 1.5 + Math.random() * 2.5,
+                vx: (Math.random() - 0.5) * (this.theme === "aurora" ? 0.25 : 0.35),
+                vy: this.theme === "garden" ? -0.15 - Math.random() * 0.25 : (Math.random() - 0.5) * 0.2,
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.015 + Math.random() * 0.02
+            });
+        }
+        if (!this.rafId) this._loop();
+    }
+
+    _loop() {
+        this.rafId = requestAnimationFrame(() => this._loop());
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, this.w, this.h);
+        for (const p of this.particles) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.phase += p.speed;
+            if (p.x < -p.r) p.x = this.w + p.r;
+            if (p.x > this.w + p.r) p.x = -p.r;
+            if (p.y < -p.r) p.y = this.h + p.r;
+            if (p.y > this.h + p.r) p.y = -p.r;
+
+            const pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(p.phase));
+            if (this.theme === "garden") {
+                ctx.fillStyle = `rgba(148, 210, 92, ${0.22 * pulse})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (this.theme === "aurora") {
+                const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+                g.addColorStop(0, `rgba(102, 187, 106, ${0.06 * pulse})`);
+                g.addColorStop(1, "rgba(102, 187, 106, 0)");
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (this.theme === "stars") {
+                ctx.fillStyle = `rgba(235, 242, 255, ${0.32 * pulse})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r * 0.7, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+    }
+}

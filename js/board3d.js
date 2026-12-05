@@ -497,6 +497,9 @@ export class ChessBoard3D {
             this.controls.enableZoom = !this.cameraLocked;
             this.controls.enabled = !this.cameraLocked && !this.dragState;
         }
+        if (this.cameraLocked) {
+            this.setCameraPreset("classic");
+        }
     }
 
     setFlipped(flipped) {
@@ -1102,7 +1105,7 @@ export class ChessBoard3D {
         const baseFov = 40;
         this.camera.fov = aspect < 1.25
             ? THREE.MathUtils.radToDeg(
-                2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * (1.36 / aspect))
+                2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * (1.44 / aspect))
             )
             : baseFov;
         this.camera.updateProjectionMatrix();
