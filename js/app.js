@@ -32,7 +32,7 @@ class ChessApp {
             showLegalMoves: true,
             highlightLastMove: true,
             enableFx: true,
-            cameraLocked: false,
+            cameraLocked: true,
         };
 
         this.playerNames = ["Player 1", "Player 2"];

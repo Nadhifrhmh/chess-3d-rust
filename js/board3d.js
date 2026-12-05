@@ -117,7 +117,7 @@ export class ChessBoard3D {
         this.enableFx = true;
         this.animSpeed = "normal";
         this.flipped = false;
-        this.cameraLocked = false;
+        this.cameraLocked = true;
 
         this.pieceFactory = new PieceFactory();
         this.pieceMeshes = new Array(64).fill(null);
