@@ -1,4 +1,5 @@
 import { ChessWasm } from "./wasm-bridge.js";
+import { ChessBoard2D } from "./board2d.js";
 import { ChessBoard3D } from "./board3d.js";
 import { SoundFX } from "./sound.js";
 
@@ -17,8 +18,22 @@ const STATUS_MESSAGES = {
 class ChessApp {
     constructor() {
         this.engine = null;
-        this.board = null;
         this.sound = new SoundFX();
+
+        this.viewMode = "2d"; // "2d" | "3d"
+        this.boards = { "2d": null, "3d": null };
+        this.board = null;
+
+        this.boardPrefs = {
+            boardTheme: "green",
+            pieceTheme: "classic",
+            animSpeed: "normal",
+            coordMode: "inside",
+            showLegalMoves: true,
+            highlightLastMove: true,
+            enableFx: true,
+            cameraLocked: false,
+        };
 
         this.playerNames = ["Player 1", "Player 2"];
         this.autoFlip = false;
@@ -30,8 +45,8 @@ class ChessApp {
         this.pendingPromo = null;
         this.drawOfferPending = false;
 
-        // Clocks (in ms)
-        this.timeControl = { baseMs: 0, incMs: 0 };
+        // Timer state (stopwatch count-up or countdown)
+        this.timeControl = { mode: "stopwatch", baseMs: 0, incMs: 0 };
         this.clocks = [0, 0];
         this.clockInterval = null;
         this.clockPaused = false;
@@ -49,14 +64,120 @@ class ChessApp {
             return;
         }
 
-        const viewport = document.getElementById("board-viewport");
-        this.board = new ChessBoard3D(viewport, {
+        this.boards["2d"] = this._createBoardInstance("2d");
+        this.board = this.boards["2d"];
+        this._syncViewModeUI();
+        this.startNewGame();
+    }
+
+    _createBoardInstance(mode) {
+        const callbacks = {
             canInteract: (color) => this._canHumanMove(color),
             getLegalMoves: (sq) => this.engine.getLegalMovesFor(sq),
             onMoveAttempt: (from, to) => this._handleMoveAttempt(from, to),
-        });
+        };
+        const elId = mode === "3d" ? "board-viewport-3d" : "board-viewport-2d";
+        const viewport = document.getElementById(elId);
+        const instance = mode === "3d"
+            ? new ChessBoard3D(viewport, callbacks)
+            : new ChessBoard2D(viewport, callbacks);
+        this._applyPrefsToBoard(instance);
+        return instance;
+    }
 
-        this.startNewGame();
+    _applyPrefsToBoard(b) {
+        if (!b) return;
+        b.setBoardTheme(this.boardPrefs.boardTheme);
+        b.setPieceTheme(this.boardPrefs.pieceTheme);
+        b.setAnimSpeed(this.boardPrefs.animSpeed);
+        b.setCoordMode(this.boardPrefs.coordMode);
+        b.setShowLegalMoves(this.boardPrefs.showLegalMoves);
+        b.setHighlightLastMove(this.boardPrefs.highlightLastMove);
+        b.setEnableFx(this.boardPrefs.enableFx);
+        b.setCameraLocked(this.boardPrefs.cameraLocked);
+    }
+
+    _syncBoardPositionTo(b) {
+        if (!b || !this.engine) return;
+        b.clearAnnotations();
+        b.setSelection(-1, []);
+        b.setFlipped(this.flipped);
+
+        const boardBytes = this._currentDisplayedBoardBytes();
+        b.syncBoard(boardBytes);
+
+        if (this.viewPly === 0) {
+            b.setLastMove(-1, -1);
+            b.setCheckSquare(-1);
+        } else {
+            const rec = this.history[this.viewPly - 1];
+            b.setLastMove(rec ? rec.from : -1, rec ? rec.to : -1);
+            if (this.viewPly === this.history.length && this.engine.getInCheck()) {
+                b.setCheckSquare(this.engine.getKingSq(this.engine.getSide()));
+            } else {
+                b.setCheckSquare(-1);
+            }
+        }
+    }
+
+    _currentDisplayedBoardBytes() {
+        if (this.viewPly === this.history.length) {
+            return this.engine.getBoard();
+        }
+        const targetFen = this.viewPly === 0
+            ? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            : this.history[this.viewPly - 1].fen;
+        return this._fenToBoardBytes(targetFen);
+    }
+
+    setViewMode(mode) {
+        const nextMode = mode === "3d" ? "3d" : "2d";
+        if (this.viewMode === nextMode && this.boards[nextMode]) return;
+
+        this.viewMode = nextMode;
+        const vp2d = document.getElementById("board-viewport-2d");
+        const vp3d = document.getElementById("board-viewport-3d");
+        vp2d.classList.toggle("hidden", nextMode !== "2d");
+        vp3d.classList.toggle("hidden", nextMode !== "3d");
+
+        if (!this.boards[nextMode]) {
+            this.boards[nextMode] = this._createBoardInstance(nextMode);
+        } else {
+            this._applyPrefsToBoard(this.boards[nextMode]);
+        }
+
+        this.board = this.boards[nextMode];
+        this._syncViewModeUI();
+        this.board.resize();
+        this._syncBoardPositionTo(this.board);
+    }
+
+    _syncViewModeUI() {
+        const is3d = this.viewMode === "3d";
+        document.getElementById("btn-mode-2d").classList.toggle("active", !is3d);
+        document.getElementById("btn-mode-3d").classList.toggle("active", is3d);
+        document.getElementById("set-view-mode").value = this.viewMode;
+        document.getElementById("btn-cam-lock").classList.toggle("hidden", !is3d);
+        document.getElementById("panel-3d-camera").classList.toggle("is-disabled", !is3d);
+        this._syncCameraLockUI();
+    }
+
+    setCameraLocked(locked) {
+        this.boardPrefs.cameraLocked = Boolean(locked);
+        if (this.boards["3d"]) {
+            this.boards["3d"].setCameraLocked(this.boardPrefs.cameraLocked);
+        }
+        this._syncCameraLockUI();
+    }
+
+    _syncCameraLockUI() {
+        const locked = this.boardPrefs.cameraLocked;
+        const btn = document.getElementById("btn-cam-lock");
+        const label = document.getElementById("cam-lock-label");
+        const chk = document.getElementById("set-cam-lock");
+        if (btn) btn.classList.toggle("is-locked", locked);
+        if (label) label.textContent = locked ? "Cam: Locked" : "Cam: Free";
+        if (chk) chk.checked = locked;
     }
 
     _nameFor(color) {
@@ -86,12 +207,14 @@ class ChessApp {
         this._hideGameOverBanner();
         this._resetClocks();
 
-        this.board.clearAnnotations();
-        this.board.setSelection(-1, []);
-        this.board.setLastMove(-1, -1);
-        this.board.setCheckSquare(-1);
-        this.board.setFlipped(false);
-        this.board.syncBoard(this.engine.getBoard());
+        if (this.board) {
+            this.board.clearAnnotations();
+            this.board.setSelection(-1, []);
+            this.board.setLastMove(-1, -1);
+            this.board.setCheckSquare(-1);
+            this.board.setFlipped(false);
+            this.board.syncBoard(this.engine.getBoard());
+        }
 
         this._refreshAllUI();
     }
@@ -105,23 +228,22 @@ class ChessApp {
         const pauseBtn = document.getElementById("btn-pause");
 
         if (tcVal === "none") {
-            this.timeControl = { baseMs: 0, incMs: 0 };
+            this.timeControl = { mode: "stopwatch", baseMs: 0, incMs: 0 };
             this.clocks = [0, 0];
-            pauseBtn.classList.add("hidden");
         } else {
             const [mins, inc] = tcVal.split("+").map(Number);
-            this.timeControl = { baseMs: mins * 60 * 1000, incMs: inc * 1000 };
+            this.timeControl = { mode: "countdown", baseMs: mins * 60 * 1000, incMs: inc * 1000 };
             this.clocks = [this.timeControl.baseMs, this.timeControl.baseMs];
-            this.lastTick = performance.now();
-            this.clockInterval = setInterval(() => this._tickClock(), 150);
-            pauseBtn.classList.remove("hidden");
-            pauseBtn.textContent = "Pause Clock";
         }
+
+        this.lastTick = performance.now();
+        this.clockInterval = setInterval(() => this._tickClock(), 150);
+        pauseBtn.textContent = "Pause Timer";
         this._renderPlayerBars();
     }
 
     _tickClock() {
-        if (this.gameOverReason || this.clockPaused || this.timeControl.baseMs <= 0 || this.history.length === 0) {
+        if (this.gameOverReason || this.clockPaused || this.history.length === 0) {
             this.lastTick = performance.now();
             return;
         }
@@ -129,6 +251,13 @@ class ChessApp {
         const dt = now - this.lastTick;
         this.lastTick = now;
         const side = this.engine.getSide();
+
+        if (this.timeControl.mode === "stopwatch") {
+            this.clocks[side] += dt;
+            this._renderClocks();
+            return;
+        }
+
         this.clocks[side] = Math.max(0, this.clocks[side] - dt);
         if (this.clocks[side] === 0) {
             const winnerColor = side === 0 ? 1 : 0;
@@ -159,7 +288,7 @@ class ChessApp {
 
         this._hideDrawBanner();
 
-        if (this.timeControl.baseMs > 0 && this.history.length > 0) {
+        if (this.timeControl.mode === "countdown" && this.history.length > 0) {
             this.clocks[prevSide] += this.timeControl.incMs;
         }
         this.lastTick = performance.now();
@@ -378,12 +507,19 @@ class ChessApp {
 
     _fillPlayerBar(slot, color, cap) {
         const barEl = document.getElementById(`player-${slot}-bar`);
+        const avatarEl = document.getElementById(`player-${slot}-avatar`);
         const nameEl = document.getElementById(`player-${slot}-name`);
         const capEl = document.getElementById(`player-${slot}-captured`);
         const advEl = document.getElementById(`player-${slot}-adv`);
 
         const colorLabel = color === 0 ? "White" : "Black";
         nameEl.textContent = `${this._nameFor(color)} (${colorLabel})`;
+
+        if (avatarEl) {
+            avatarEl.classList.toggle("is-white", color === 0);
+            avatarEl.classList.toggle("is-black", color === 1);
+            avatarEl.textContent = color === 0 ? "\u2659" : "\u265F";
+        }
 
         const isTurn = !this.gameOverReason && this.engine.getSide() === color;
         barEl?.classList.toggle("is-turn", isTurn);
@@ -404,23 +540,25 @@ class ChessApp {
         const side = this.engine.getSide();
         const topColor = this.flipped ? 0 : 1;
         const botColor = this.flipped ? 1 : 0;
+        const isStopwatch = this.timeControl.mode === "stopwatch";
 
         for (const [slot, c] of [["top", topColor], ["bottom", botColor]]) {
             const el = document.getElementById(`player-${slot}-clock`);
-            if (this.timeControl.baseMs <= 0) {
-                el.classList.add("hidden");
-            } else {
-                el.classList.remove("hidden");
-                el.textContent = this._fmtClock(this.clocks[c]);
-                el.classList.toggle("active", !this.gameOverReason && !this.clockPaused && side === c);
-            }
+            el.classList.remove("hidden");
+            el.classList.toggle("is-stopwatch", isStopwatch);
+            el.textContent = this._fmtClock(this.clocks[c], isStopwatch);
+            el.classList.toggle("active", !this.gameOverReason && !this.clockPaused && side === c);
         }
     }
 
-    _fmtClock(ms) {
-        const totalSec = Math.ceil(ms / 1000);
-        const m = Math.floor(totalSec / 60);
+    _fmtClock(ms, countUp) {
+        const totalSec = countUp ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
         const s = totalSec % 60;
+        if (h > 0) {
+            return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+        }
         return `${m}:${s.toString().padStart(2, "0")}`;
     }
 
@@ -461,15 +599,49 @@ class ChessApp {
         return base.replace("[Site \"Local PC\"]\n", `[Site "Local PC"]\n[White "${w}"]\n[Black "${b}"]\n`);
     }
 
+    _activateTab(tabName) {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+            b.classList.toggle("active", b.dataset.tab === tabName);
+        });
+        document.querySelectorAll(".tab-pane").forEach((p) => {
+            p.classList.toggle("active", p.id === `tab-${tabName}`);
+        });
+    }
+
+    _flipBoard() {
+        this.flipped = !this.flipped;
+        if (this.board) this.board.setFlipped(this.flipped);
+        this._renderPlayerBars();
+    }
+
     _bindDom() {
         // Tabs
         document.querySelectorAll(".tab-btn").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-                document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
-                btn.classList.add("active");
-                document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
-            });
+            btn.addEventListener("click", () => this._activateTab(btn.dataset.tab));
+        });
+
+        // View Mode Toggle (2D / 3D)
+        document.getElementById("btn-mode-2d").addEventListener("click", () => this.setViewMode("2d"));
+        document.getElementById("btn-mode-3d").addEventListener("click", () => this.setViewMode("3d"));
+        document.getElementById("set-view-mode").addEventListener("change", (e) => {
+            this.setViewMode(e.target.value);
+        });
+
+        // Camera Rotation Lock
+        document.getElementById("btn-cam-lock").addEventListener("click", () => {
+            this.setCameraLocked(!this.boardPrefs.cameraLocked);
+        });
+        document.getElementById("set-cam-lock").addEventListener("change", (e) => {
+            this.setCameraLocked(e.target.checked);
+        });
+
+        // Stage Quick Toolbar Flip & Settings Gear
+        document.getElementById("btn-flip-top").addEventListener("click", () => this._flipBoard());
+        document.getElementById("btn-open-settings").addEventListener("click", () => {
+            this._activateTab("settings");
+            if (window.innerWidth <= 960) {
+                document.getElementById("sidebar")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
         });
 
         // Promotion buttons
@@ -504,11 +676,7 @@ class ChessApp {
         });
         document.getElementById("btn-gameover-new").addEventListener("click", () => this.startNewGame());
         document.getElementById("btn-undo").addEventListener("click", () => this.undo());
-        document.getElementById("btn-flip").addEventListener("click", () => {
-            this.flipped = !this.flipped;
-            this.board.setFlipped(this.flipped);
-            this._renderPlayerBars();
-        });
+        document.getElementById("btn-flip").addEventListener("click", () => this._flipBoard());
         document.getElementById("btn-resign").addEventListener("click", () => {
             if (this.gameOverReason) return;
             const loserColor = this.engine.getSide();
@@ -520,10 +688,10 @@ class ChessApp {
 
         const pauseBtn = document.getElementById("btn-pause");
         pauseBtn.addEventListener("click", () => {
-            if (this.gameOverReason || this.timeControl.baseMs <= 0) return;
+            if (this.gameOverReason) return;
             this.clockPaused = !this.clockPaused;
             this.lastTick = performance.now();
-            pauseBtn.textContent = this.clockPaused ? "Resume Clock" : "Pause Clock";
+            pauseBtn.textContent = this.clockPaused ? "Resume Timer" : "Pause Timer";
             this._renderClocks();
             this._refreshStatusLine();
         });
@@ -579,9 +747,7 @@ class ChessApp {
         window.addEventListener("keydown", (e) => {
             if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
             if (e.key === "x" || e.key === "X") {
-                this.flipped = !this.flipped;
-                this.board.setFlipped(this.flipped);
-                this._renderPlayerBars();
+                this._flipBoard();
             } else if (e.key === "ArrowLeft") {
                 this.jumpToPly(this.viewPly - 1);
             } else if (e.key === "ArrowRight") {
@@ -589,30 +755,37 @@ class ChessApp {
             }
         });
 
-        // Appearance settings
+        // Appearance settings (apply to active and inactive board pref cache)
         document.getElementById("set-board-theme").addEventListener("change", (e) => {
-            this.board.setBoardTheme(e.target.value);
+            this.boardPrefs.boardTheme = e.target.value;
+            Object.values(this.boards).forEach((b) => b?.setBoardTheme(e.target.value));
         });
         document.getElementById("set-piece-theme").addEventListener("change", (e) => {
-            this.board.setPieceTheme(e.target.value);
+            this.boardPrefs.pieceTheme = e.target.value;
+            Object.values(this.boards).forEach((b) => b?.setPieceTheme(e.target.value));
         });
         document.getElementById("set-anim-speed").addEventListener("change", (e) => {
-            this.board.setAnimSpeed(e.target.value);
+            this.boardPrefs.animSpeed = e.target.value;
+            Object.values(this.boards).forEach((b) => b?.setAnimSpeed(e.target.value));
         });
         document.getElementById("set-coords").addEventListener("change", (e) => {
-            this.board.setCoordMode(e.target.value);
+            this.boardPrefs.coordMode = e.target.value;
+            Object.values(this.boards).forEach((b) => b?.setCoordMode(e.target.value));
         });
         document.getElementById("set-legal").addEventListener("change", (e) => {
-            this.board.setShowLegalMoves(e.target.checked);
+            this.boardPrefs.showLegalMoves = e.target.checked;
+            Object.values(this.boards).forEach((b) => b?.setShowLegalMoves(e.target.checked));
         });
         document.getElementById("set-lastmove").addEventListener("change", (e) => {
-            this.board.setHighlightLastMove(e.target.checked);
+            this.boardPrefs.highlightLastMove = e.target.checked;
+            Object.values(this.boards).forEach((b) => b?.setHighlightLastMove(e.target.checked));
         });
         document.getElementById("set-fx").addEventListener("change", (e) => {
-            this.board.setEnableFx(e.target.checked);
+            this.boardPrefs.enableFx = e.target.checked;
+            Object.values(this.boards).forEach((b) => b?.setEnableFx(e.target.checked));
         });
         document.querySelectorAll("[data-cam]").forEach((btn) => {
-            btn.addEventListener("click", () => this.board.setCameraPreset(btn.dataset.cam));
+            btn.addEventListener("click", () => this.board?.setCameraPreset(btn.dataset.cam));
         });
 
         // PGN / FEN
@@ -631,7 +804,7 @@ class ChessApp {
             const blob = new Blob([pgn], { type: "text/plain" });
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = "chess-3d-local.pgn";
+            a.download = "chess-local.pgn";
             a.click();
             URL.revokeObjectURL(a.href);
         });

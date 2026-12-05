@@ -117,6 +117,7 @@ export class ChessBoard3D {
         this.enableFx = true;
         this.animSpeed = "normal";
         this.flipped = false;
+        this.cameraLocked = false;
 
         this.pieceFactory = new PieceFactory();
         this.pieceMeshes = new Array(64).fill(null);
@@ -155,7 +156,7 @@ export class ChessBoard3D {
         const h = this.container.clientHeight || 600;
 
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x161920);
+        this.scene.background = new THREE.Color(0x262421);
 
         this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
         this.camera.position.set(0, 8.8, 7.6);
@@ -167,6 +168,7 @@ export class ChessBoard3D {
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.08;
+        this.renderer.domElement.style.touchAction = "none";
         this.container.appendChild(this.renderer.domElement);
 
         // Studio environment lighting for PBR materials
@@ -486,6 +488,15 @@ export class ChessBoard3D {
 
     setAnimSpeed(speed) {
         this.animSpeed = speed;
+    }
+
+    setCameraLocked(locked) {
+        this.cameraLocked = Boolean(locked);
+        if (this.controls) {
+            this.controls.enableRotate = !this.cameraLocked;
+            this.controls.enableZoom = !this.cameraLocked;
+            this.controls.enabled = !this.cameraLocked && !this.dragState;
+        }
     }
 
     setFlipped(flipped) {
@@ -1045,7 +1056,7 @@ export class ChessBoard3D {
             if (!this.dragState) return;
             const ds = this.dragState;
             this.dragState = null;
-            this.controls.enabled = true;
+            this.controls.enabled = !this.cameraLocked;
             this.hoverMesh.visible = false;
             this.dragShadow.visible = false;
             dom.style.cursor = "default";
@@ -1086,7 +1097,14 @@ export class ChessBoard3D {
         const w = this.container.clientWidth;
         const h = this.container.clientHeight;
         if (!w || !h) return;
-        this.camera.aspect = w / h;
+        const aspect = w / h;
+        this.camera.aspect = aspect;
+        const baseFov = 40;
+        this.camera.fov = aspect < 1.25
+            ? THREE.MathUtils.radToDeg(
+                2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * (1.36 / aspect))
+            )
+            : baseFov;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(w, h);
     }
