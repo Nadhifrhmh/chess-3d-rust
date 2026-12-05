@@ -1,6 +1,4 @@
 pub mod board;
-pub mod eval;
-pub mod search;
 pub mod types;
 pub mod wasm_api;
 pub mod zobrist;
@@ -8,7 +6,6 @@ pub mod zobrist;
 #[cfg(test)]
 mod tests {
     use crate::board::{Position, START_FEN};
-    use crate::search::Searcher;
     use crate::types::{str_to_sq, GameStatus, Move, MoveKind};
 
     #[test]
@@ -117,15 +114,5 @@ mod tests {
             fen,
             "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4"
         );
-    }
-
-    #[test]
-    fn test_ai_finds_mate_in_one() {
-        let mut pos = Position::from_fen("6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1").unwrap();
-        let mut searcher = Searcher::new();
-        let res = searcher.search(&mut pos, 3);
-        let mv = res.best_move.expect("ai returns move");
-        assert_eq!(mv.to_uci(), "e1e8");
-        assert!(res.mate_in_moves > 0);
     }
 }

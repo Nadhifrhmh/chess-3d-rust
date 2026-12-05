@@ -2,8 +2,7 @@ use std::cell::UnsafeCell;
 use std::sync::{LazyLock, Mutex};
 
 use crate::board::Position;
-use crate::search::Searcher;
-use crate::types::{Color, Move, MoveKind, PieceKind};
+use crate::types::{Color, Move, MoveKind};
 
 const IO_CAP: usize = 65536;
 
@@ -23,7 +22,6 @@ struct EngineState {
     pos: Position,
     initial_fen: String,
     history: Vec<MoveRecord>,
-    searcher: Searcher,
 }
 
 impl EngineState {
@@ -34,7 +32,6 @@ impl EngineState {
             pos,
             initial_fen,
             history: Vec::with_capacity(128),
-            searcher: Searcher::new(),
         }
     }
 }
@@ -225,35 +222,6 @@ pub extern "C" fn engine_undo_move() -> u32 {
     st.pos.unmake_move();
     st.history.pop();
     1
-}
-
-#[no_mangle]
-pub extern "C" fn engine_search_best(level: u32) -> usize {
-    let mut st = ENGINE.lock().unwrap();
-    let lvl = (level as u8).clamp(1, 5);
-    let mut pos_clone = st.pos.clone();
-    let res = st.searcher.search(&mut pos_clone, lvl);
-    let Some(m) = res.best_move else {
-        return write_out(b"{\"none\":true}");
-    };
-    let promo = match m.kind.promo_piece() {
-        Some(PieceKind::Knight) => 1,
-        Some(PieceKind::Bishop) => 2,
-        Some(PieceKind::Rook) => 3,
-        Some(PieceKind::Queen) => 4,
-        _ => 0,
-    };
-    let json = format!(
-        "{{\"from\":{},\"to\":{},\"promo\":{},\"kind\":{},\"score\":{},\"mate\":{},\"nodes\":{}}}",
-        m.from,
-        m.to,
-        promo,
-        m.kind as u8,
-        res.score_white_cp,
-        res.mate_in_moves,
-        res.nodes
-    );
-    write_out(json.as_bytes())
 }
 
 #[no_mangle]
