@@ -74,3 +74,8 @@ This repository is ready to deploy as a static site on Vercel with zero build-st
 ## License
 
 [MIT](LICENSE)
+
+
+---
+
+*Crafted by **nadhif.rhmh***

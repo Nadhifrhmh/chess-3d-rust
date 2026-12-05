@@ -18,6 +18,7 @@
     </script>
 </head>
 <body>
+    <canvas id="ambient-bg" class="ambient-bg" aria-hidden="true"></canvas>
     <div class="app-layout">
         <!-- Main Board Stage -->
         <main class="stage-col">
@@ -172,7 +173,7 @@
                 <div class="inline-row">
                     <button id="btn-swap-names" class="btn btn-sm" type="button" title="Swap White and Black player names">Swap Sides</button>
                     <label class="checkbox-row" style="flex:1;">
-                        <input type="checkbox" id="opt-autoflip" />
+                        <input type="checkbox" id="opt-autoflip" checked />
                         Auto-flip turn
                     </label>
                 </div>
@@ -215,6 +216,16 @@
                 </div>
 
                 <div class="field">
+                    <label for="set-bg-theme">Background</label>
+                    <select id="set-bg-theme">
+                        <option value="garden" selected>Living Garden</option>
+                        <option value="aurora">Aurora Mist</option>
+                        <option value="stars">Starfield</option>
+                        <option value="solid">Solid Dark</option>
+                    </select>
+                </div>
+
+                <div class="field">
                     <label for="set-board-theme">Board Theme</label>
                     <select id="set-board-theme">
                         <option value="green" selected>Chess.com Green</option>
@@ -238,8 +249,8 @@
                 <div class="field">
                     <label for="set-anim-speed">Animation Speed</label>
                     <select id="set-anim-speed">
-                        <option value="slow">Slow</option>
-                        <option value="normal" selected>Normal</option>
+                        <option value="slow" selected>Slow</option>
+                        <option value="normal">Normal</option>
                         <option value="fast">Fast</option>
                         <option value="instant">Instant</option>
                     </select>
@@ -248,8 +259,8 @@
                 <div class="field">
                     <label for="set-coords">Coordinates</label>
                     <select id="set-coords">
-                        <option value="inside" selected>Inside Squares</option>
-                        <option value="outside">Outside Frame</option>
+                        <option value="inside">Inside Squares</option>
+                        <option value="outside" selected>Outside Frame</option>
                         <option value="none">None</option>
                     </select>
                 </div>
@@ -288,6 +299,7 @@
                 </div>
                 <button id="btn-load-io" class="btn btn-primary btn-cta" type="button">Load Position / Game</button>
             </section>
+            <div class="brand-watermark">crafted by <span>nadhif.rhmh</span></div>
         </aside>
     </div>
 
