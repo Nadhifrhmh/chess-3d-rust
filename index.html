@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0f17" />
+    <title>3D Chess - Rust WASM</title>
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./css/style.css" />
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./vendor/three/three.module.min.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div class="app-layout">
+        <div class="eval-bar" title="Position Evaluation (White vs Black)">
+            <div id="eval-fill" class="eval-fill"></div>
+            <div id="eval-score" class="eval-score">0.0</div>
+        </div>
+
+        <main class="stage-col">
+            <div class="player-bar">
+                <div class="player-info">
+                    <span id="player-top-name" class="player-name">Rust AI</span>
+                    <span id="player-top-captured" class="captured-row"></span>
+                    <span id="player-top-adv" class="mat-adv"></span>
+                </div>
+                <div id="player-top-clock" class="clock-pill hidden">10:00</div>
+            </div>
+
+            <div class="board-wrap">
+                <div id="board-viewport"></div>
+
+                <div id="promo-modal" class="promo-modal hidden">
+                    <div class="promo-title">Choose Promotion</div>
+                    <button class="promo-btn" data-promo="4">Queen</button>
+                    <button class="promo-btn" data-promo="1">Knight</button>
+                    <button class="promo-btn" data-promo="3">Rook</button>
+                    <button class="promo-btn" data-promo="2">Bishop</button>
+                    <button id="promo-cancel" class="promo-cancel">Cancel</button>
+                </div>
+
+                <div id="gameover-banner" class="gameover-banner hidden">
+                    <span id="gameover-text" style="font-weight:700;font-size:14px;">Game Over</span>
+                    <button id="btn-gameover-new" class="btn btn-primary">New Game</button>
+                </div>
+            </div>
+
+            <div class="player-bar">
+                <div class="player-info">
+                    <span id="player-bottom-name" class="player-name">You</span>
+                    <span id="player-bottom-captured" class="captured-row"></span>
+                    <span id="player-bottom-adv" class="mat-adv"></span>
+                </div>
+                <div id="player-bottom-clock" class="clock-pill hidden">10:00</div>
+            </div>
+        </main>
+
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h1>3D Chess</h1>
+                <div class="header-badges">
+                    <span id="offline-badge" class="badge-offline hidden" title="Cached locally for offline play">Offline Ready</span>
+                    <span class="badge-rust">Rust WASM</span>
+                </div>
+            </div>
+            <div id="status-text" class="status-bar">Initializing...</div>
+
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="play">Play</button>
+                <button class="tab-btn" data-tab="settings">Themes</button>
+                <button class="tab-btn" data-tab="io">PGN / FEN</button>
+            </div>
+
+            <section id="tab-play" class="tab-pane active">
+                <div id="move-list" class="move-list"></div>
+
+                <div class="nav-row">
+                    <button id="nav-first" class="btn" title="First Move">|&lt;</button>
+                    <button id="nav-prev" class="btn" title="Previous Move">&lt;</button>
+                    <button id="nav-next" class="btn" title="Next Move">&gt;</button>
+                    <button id="nav-last" class="btn" title="Live Position">&gt;|</button>
+                </div>
+
+                <div class="action-grid">
+                    <button id="btn-hint" class="btn">Hint</button>
+                    <button id="btn-undo" class="btn">Undo</button>
+                    <button id="btn-flip" class="btn">Flip (X)</button>
+                    <button id="btn-sound" class="btn">Sound: ON</button>
+                    <button id="btn-resign" class="btn btn-danger">Resign</button>
+                    <button id="btn-new-game" class="btn btn-primary">New Game</button>
+                </div>
+
+                <div class="field">
+                    <label for="opt-mode">Game Mode (Offline)</label>
+                    <select id="opt-mode">
+                        <option value="ai" selected>Vs Rust AI</option>
+                        <option value="local">Pass &amp; Play (2 Players)</option>
+                    </select>
+                </div>
+
+                <div id="ai-options" style="display:flex;flex-direction:column;gap:8px;">
+                    <div class="field">
+                        <label for="opt-level">AI Difficulty</label>
+                        <select id="opt-level">
+                            <option value="1">Beginner (400)</option>
+                            <option value="2">Casual (800)</option>
+                            <option value="3" selected>Intermediate (1200)</option>
+                            <option value="4">Advanced (1600)</option>
+                            <option value="5">Master (2000+)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="opt-side">Play As</label>
+                        <select id="opt-side">
+                            <option value="white" selected>White</option>
+                            <option value="random">Random</option>
+                            <option value="black">Black</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="local-options" class="hidden">
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="opt-autoflip" />
+                        Auto-flip board each turn
+                    </label>
+                </div>
+
+                <div class="field">
+                    <label for="opt-time">Time Control</label>
+                    <select id="opt-time">
+                        <option value="none" selected>No Timer</option>
+                        <option value="1+0">Bullet (1 min)</option>
+                        <option value="2+1">Bullet (2 | 1)</option>
+                        <option value="3+2">Blitz (3 | 2)</option>
+                        <option value="5+0">Blitz (5 min)</option>
+                        <option value="10+0">Rapid (10 min)</option>
+                        <option value="15+10">Rapid (15 | 10)</option>
+                    </select>
+                </div>
+            </section>
+
+            <section id="tab-settings" class="tab-pane">
+                <div class="field">
+                    <label for="set-board-theme">Board Theme</label>
+                    <select id="set-board-theme">
+                        <option value="green" selected>Chess.com Green</option>
+                        <option value="wood">Classic Wood</option>
+                        <option value="walnut">Rich Walnut</option>
+                        <option value="marble">Royal Marble</option>
+                        <option value="midnight">Midnight Slate</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="set-piece-theme">3D Piece Material</label>
+                    <select id="set-piece-theme">
+                        <option value="classic" selected>Classic Ivory &amp; Walnut</option>
+                        <option value="boxwood">Boxwood &amp; Ebony</option>
+                        <option value="marble">Carrara Marble</option>
+                        <option value="obsidian">Pearl &amp; Obsidian</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="set-anim-speed">Animation Speed</label>
+                    <select id="set-anim-speed">
+                        <option value="slow">Slow</option>
+                        <option value="normal" selected>Normal</option>
+                        <option value="fast">Fast</option>
+                        <option value="instant">Instant</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="set-coords">Coordinates</label>
+                    <select id="set-coords">
+                        <option value="inside" selected>Inside Squares</option>
+                        <option value="outside">Outside Frame</option>
+                        <option value="none">None</option>
+                    </select>
+                </div>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="set-legal" checked />
+                    Show Legal Move Dots
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="set-lastmove" checked />
+                    Highlight Last Move
+                </label>
+
+                <div class="field">
+                    <label>Camera Angle</label>
+                    <div class="cam-row">
+                        <button class="btn" data-cam="classic">Classic</button>
+                        <button class="btn" data-cam="top">Top</button>
+                        <button class="btn" data-cam="low">Low</button>
+                    </div>
+                </div>
+
+                <p class="hint-note">
+                    Controls: Drag or click a piece to move. Drag empty space to orbit camera, scroll to zoom.
+                    Right-click a square to highlight, right-drag to draw 3D arrows.
+                </p>
+            </section>
+
+            <section id="tab-io" class="tab-pane">
+                <div class="action-grid">
+                    <button id="btn-copy-fen" class="btn">Copy FEN</button>
+                    <button id="btn-copy-pgn" class="btn">Copy PGN</button>
+                </div>
+                <button id="btn-dl-pgn" class="btn">Download PGN File</button>
+
+                <div class="field" style="flex:1;">
+                    <label for="io-text">Paste FEN or PGN to Load</label>
+                    <textarea id="io-text" rows="8" placeholder="Paste FEN string or PGN moves here..." style="flex:1;resize:none;"></textarea>
+                </div>
+                <button id="btn-load-io" class="btn btn-primary">Load Position / Game</button>
+            </section>
+        </aside>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+</body>
+</html>

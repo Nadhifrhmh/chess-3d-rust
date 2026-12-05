@@ -1,0 +1,18 @@
+{
+  "name": "3D Chess - Rust WASM",
+  "short_name": "3D Chess",
+  "description": "Offline-capable 3D Chess powered by a zero-dependency Rust WebAssembly engine and Three.js.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
