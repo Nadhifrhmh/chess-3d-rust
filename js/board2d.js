@@ -48,7 +48,7 @@ const NEO_PIECE_CODES = [
     "bp", "bn", "bb", "br", "bq", "bk",
 ];
 
-function buildPieceSvg(code, themeKey) {
+export function buildPieceSvg(code, themeKey) {
     if (!themeKey || themeKey === "classic") {
         const key = NEO_PIECE_CODES[code];
         if (key) {
@@ -155,6 +155,7 @@ export class ChessBoard2D {
         this.dragState = null;
         this.rightStartSq = -1;
         this.skipNextSlide = false;
+        this.endBadges = [];
 
         this.squareEls = new Array(64);
         this._buildDom();
@@ -512,11 +513,108 @@ export class ChessBoard2D {
         }
     }
 
+    getPieceHtml(code) {
+        return buildPieceSvg(code, this.pieceThemeKey);
+    }
+
+    getSquareRect(sq) {
+        const slot = this._slotForSq(sq);
+        const host = this.container.parentElement || this.container;
+        if (!slot || !host) return null;
+        const sqRect = slot.el.getBoundingClientRect();
+        const hostRect = host.getBoundingClientRect();
+        const { row, col } = this._sqToGridRC(sq);
+        return {
+            left: sqRect.left - hostRect.left,
+            top: sqRect.top - hostRect.top,
+            width: sqRect.width,
+            height: sqRect.height,
+            row,
+            col,
+        };
+    }
+
+    cancelPendingPromo() {
+        this.skipNextSlide = false;
+        this._clearDragGhost();
+    }
+
+    _kingBadgeSvg(type) {
+        if (type === "winner") {
+            return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z"/></svg>';
+        }
+        if (type === "checkmate") {
+            return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g transform="rotate(38 12 12)"><path d="M11 3h2v3h2.5v2H13v2.2c2 .4 3.5 1.8 3.5 3.6 0 1.4-.9 2.6-2.2 3.2l.7 2H9l.7-2c-1.3-.6-2.2-1.8-2.2-3.2 0-1.8 1.5-3.2 3.5-3.6V8H8.5V6H11V3zM8 20h8v1.8H8V20z"/></g></svg>';
+        }
+        if (type === "resign") {
+            return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h2v18H6V3zm3 1h10l-2.4 4.5L19 13H9V4z"/></svg>';
+        }
+        if (type === "timeout") {
+            return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3.5l2.2 1.5M9 3h6"/></svg>';
+        }
+        return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="800" font-family="system-ui,sans-serif">1/2</text></svg>';
+    }
+
+    setEndBadges(badges) {
+        this.endBadges = Array.isArray(badges) ? badges.slice() : [];
+        this._renderEndBadges();
+    }
+
+    _renderEndBadges() {
+        for (const slot of this.squareEls) {
+            slot.el.querySelectorAll(".b2d-king-badge, .b2d-king-pill").forEach((n) => n.remove());
+        }
+        for (const b of this.endBadges) {
+            const slot = this._slotForSq(b.sq);
+            if (!slot) continue;
+            const { row, col } = this._sqToGridRC(b.sq);
+
+            const badge = document.createElement("div");
+            badge.className = `b2d-king-badge is-${b.type}`;
+            badge.innerHTML = this._kingBadgeSvg(b.type);
+            slot.el.appendChild(badge);
+
+            if (b.label) {
+                const pill = document.createElement("div");
+                pill.className = `b2d-king-pill is-${b.type}`;
+                if (row === 0) pill.classList.add("is-below");
+                if (col === 0) pill.classList.add("is-left");
+                else if (col === 7) pill.classList.add("is-right");
+                pill.textContent = b.label;
+                slot.el.appendChild(pill);
+            }
+        }
+    }
+
+    playPromotionEffect(sq) {
+        if (sq < 0 || sq > 63) return;
+        const slot = this._slotForSq(sq);
+        if (slot && slot.pieceEl && typeof slot.pieceEl.animate === "function") {
+            slot.pieceEl.animate(
+                [
+                    { transform: "scale(0.62)", opacity: 0.75 },
+                    { transform: "scale(1.16)", opacity: 1, offset: 0.58 },
+                    { transform: "scale(1)", opacity: 1 },
+                ],
+                { duration: 290, easing: "cubic-bezier(0.2, 0, 0, 1)" }
+            );
+        }
+        if (!this.enableFx) return;
+        const { row, col } = this._sqToGridRC(sq);
+        const glow = document.createElement("div");
+        glow.className = "b2d-fx-promo-glow";
+        glow.style.left = `${(col + 0.5) * 12.5}%`;
+        glow.style.top = `${(row + 0.5) * 12.5}%`;
+        this.fxLayer.appendChild(glow);
+        setTimeout(() => glow.remove(), 540);
+    }
+
     _refreshAllStates() {
         this._refreshLastMove();
         this.setCheckSquare(this.checkSq);
         this.setSelection(this.selectedSq, this.legalMoves);
         this._rebuildUserHighlights();
+        this._renderEndBadges();
     }
 
     clearAnnotations() {
@@ -745,6 +843,7 @@ export class ChessBoard2D {
 
         grid.addEventListener("pointerup", endDrag);
         grid.addEventListener("pointercancel", () => this._clearDragGhost());
+        grid.addEventListener("lostpointercapture", () => this._clearDragGhost());
     }
 
     resize() {

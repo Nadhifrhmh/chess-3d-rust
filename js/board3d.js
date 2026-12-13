@@ -136,6 +136,8 @@ export class ChessBoard3D {
 
         this.userHighlights = new Set();
         this.userArrows = []; // [{from, to}]
+        this.endBadges = [];
+        this.endBadgeSprites = [];
 
         this.dragState = null;
         this.rightStartSq = -1;
@@ -436,7 +438,8 @@ export class ChessBoard3D {
         this.userHighlightGroup = new THREE.Group();
         this.arrowGroup = new THREE.Group();
         this.fxGroup = new THREE.Group();
-        this.overlayGroup.add(this.userHighlightGroup, this.arrowGroup, this.fxGroup);
+        this.endBadgeGroup = new THREE.Group();
+        this.overlayGroup.add(this.userHighlightGroup, this.arrowGroup, this.fxGroup, this.endBadgeGroup);
         this.particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
         this.shockRingGeo = new THREE.RingGeometry(0.24, 0.35, 32);
         this.shockRingGeo.rotateX(-Math.PI / 2);
@@ -628,6 +631,202 @@ export class ChessBoard3D {
         const center = kingSq >= 0 ? sqToWorld(kingSq) : new THREE.Vector3(0, 0, 0);
         this._spawnShockRing(center, 0xfacc15, 3.2, 700);
         this._spawnBurst(center, 36, [0xfacc15, 0x81b64c, 0x38bdf8, 0xf8fafc], 0.45);
+    }
+
+    playPromotionEffect(sq) {
+        if (!this.enableFx || sq < 0 || sq > 63) return;
+        const pos = sqToWorld(sq);
+        this._spawnShockRing(pos, 0xfacc15, 2.1, 440);
+        this._spawnBurst(pos, 16, [0xfacc15, 0xfef08a, 0x81b64c], 0.5);
+    }
+
+    getSquareRect(sq) {
+        if (sq < 0 || sq > 63) return null;
+        const host = this.container.parentElement || this.container;
+        const hostRect = host.getBoundingClientRect();
+        const domRect = this.renderer.domElement.getBoundingClientRect();
+        const w = domRect.width || hostRect.width;
+        const h = domRect.height || hostRect.height;
+
+        const center = sqToWorld(sq);
+        center.y = 0.08;
+        const proj = center.clone().project(this.camera);
+        const cx = (proj.x * 0.5 + 0.5) * w + (domRect.left - hostRect.left);
+        const cy = (-proj.y * 0.5 + 0.5) * h + (domRect.top - hostRect.top);
+
+        const edge = center.clone().add(new THREE.Vector3(SQ_SIZE * 0.5, 0, 0)).project(this.camera);
+        const ex = (edge.x * 0.5 + 0.5) * w + (domRect.left - hostRect.left);
+        const sqPx = Math.max(46, Math.min(82, Math.abs(ex - cx) * 2 || Math.min(w, h) / 9));
+
+        const rank = Math.floor(sq / 8);
+        const file = sq % 8;
+        const row = this.flipped ? rank : 7 - rank;
+        const col = this.flipped ? 7 - file : file;
+        return {
+            left: cx - sqPx * 0.5,
+            top: cy - sqPx * 0.5,
+            width: sqPx,
+            height: sqPx,
+            row,
+            col,
+        };
+    }
+
+    cancelPendingPromo() {
+        // Board state is re-synced by ChessApp._cancelPromo
+    }
+
+    _clearEndBadges() {
+        while (this.endBadgeGroup.children.length > 0) {
+            const sp = this.endBadgeGroup.children.pop();
+            if (sp.material?.map) sp.material.map.dispose();
+            sp.material?.dispose();
+        }
+        this.endBadgeSprites.length = 0;
+    }
+
+    _makeEndBadgeTexture(type, label) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, 256, 256);
+
+        const bgMap = {
+            winner: "#81b64c",
+            checkmate: "#ca3431",
+            resign: "#ca3431",
+            timeout: "#ca3431",
+            draw: "#7b7874",
+        };
+        const accent = bgMap[type] || "#7b7874";
+
+        // Pill label at top
+        if (label) {
+            ctx.font = "800 30px system-ui, -apple-system, sans-serif";
+            const tw = Math.min(220, ctx.measureText(label).width + 36);
+            const px = (256 - tw) / 2;
+            const py = 16;
+            const ph = 46;
+            ctx.fillStyle = "#ffffff";
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(px, py, tw, ph, 12);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = type === "winner" ? "#3f6212" : type === "draw" ? "#3f3d3a" : "#991b1b";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, 128, py + ph / 2 + 1);
+        }
+
+        // Circular badge icon
+        const cx = 128;
+        const cy = 152;
+        const r = 64;
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.45)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 5;
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#ffffff";
+        if (type === "winner") {
+            // Crown
+            ctx.beginPath();
+            ctx.moveTo(cx - 32, cy + 20);
+            ctx.lineTo(cx - 36, cy - 14);
+            ctx.lineTo(cx - 14, cy + 2);
+            ctx.lineTo(cx, cy - 26);
+            ctx.lineTo(cx + 14, cy + 2);
+            ctx.lineTo(cx + 36, cy - 14);
+            ctx.lineTo(cx + 32, cy + 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillRect(cx - 32, cy + 24, 64, 9);
+        } else if (type === "checkmate") {
+            // Tilted fallen king silhouette
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(0.65);
+            ctx.fillRect(-5, -34, 10, 22);
+            ctx.fillRect(-14, -27, 28, 9);
+            ctx.beginPath();
+            ctx.arc(0, 4, 20, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(-20, 22, 40, 10);
+            ctx.restore();
+        } else if (type === "resign") {
+            // Flag
+            ctx.fillRect(cx - 24, cy - 30, 8, 62);
+            ctx.beginPath();
+            ctx.moveTo(cx - 14, cy - 28);
+            ctx.lineTo(cx + 30, cy - 28);
+            ctx.lineTo(cx + 18, cy - 8);
+            ctx.lineTo(cx + 30, cy + 12);
+            ctx.lineTo(cx - 14, cy + 12);
+            ctx.closePath();
+            ctx.fill();
+        } else if (type === "timeout") {
+            // Clock
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.arc(cx, cy + 3, 28, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - 12);
+            ctx.lineTo(cx, cy + 3);
+            ctx.lineTo(cx + 12, cy + 10);
+            ctx.stroke();
+            ctx.fillRect(cx - 12, cy - 34, 24, 6);
+        } else {
+            // Draw 1/2
+            ctx.font = "800 44px system-ui, -apple-system, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("1/2", cx, cy + 3);
+        }
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+    }
+
+    setEndBadges(badges) {
+        this._clearEndBadges();
+        this.endBadges = Array.isArray(badges) ? badges.slice() : [];
+        const now = performance.now();
+        for (const b of this.endBadges) {
+            if (b.sq < 0 || b.sq > 63) continue;
+            const pos = sqToWorld(b.sq);
+            const tex = this._makeEndBadgeTexture(b.type, b.label);
+            const mat = new THREE.SpriteMaterial({
+                map: tex,
+                transparent: true,
+                depthTest: false,
+                depthWrite: false,
+            });
+            const sprite = new THREE.Sprite(mat);
+            sprite.position.set(pos.x, 1.95, pos.z);
+            sprite.scale.set(0.01, 0.01, 1);
+            sprite.renderOrder = 20;
+            this.endBadgeGroup.add(sprite);
+            this.endBadgeSprites.push({ sprite, start: now, duration: 320 });
+        }
     }
 
     syncBoard(boardBytes, animMove = null) {
@@ -1071,6 +1270,11 @@ export class ChessBoard3D {
                 const dropSq = this.hoverSq >= 0 ? this.hoverSq : worldToSq(ds.targetPos.x, ds.targetPos.z);
                 this.hoverSq = -1;
                 if (dropSq >= 0 && dropSq !== ds.fromSq && this.legalMoves.some((m) => m.to === dropSq)) {
+                    // Settle dragged mesh onto target square cleanly before move or promotion picker
+                    const land = sqToWorld(dropSq);
+                    ds.mesh.position.set(land.x, 0, land.z);
+                    ds.mesh.rotation.x = 0;
+                    ds.mesh.rotation.z = 0;
                     this.clearAnnotations();
                     this.setSelection(-1, []);
                     this.callbacks.onMoveAttempt(ds.fromSq, dropSq);
@@ -1094,6 +1298,19 @@ export class ChessBoard3D {
 
         dom.addEventListener("pointerup", endDrag);
         dom.addEventListener("pointercancel", endDrag);
+        dom.addEventListener("lostpointercapture", () => {
+            if (!this.dragState) return;
+            const ds = this.dragState;
+            this.dragState = null;
+            this.controls.enabled = !this.cameraLocked;
+            this.hoverMesh.visible = false;
+            this.dragShadow.visible = false;
+            dom.style.cursor = "default";
+            const orig = sqToWorld(ds.fromSq);
+            ds.mesh.position.copy(orig);
+            ds.mesh.rotation.x = 0;
+            ds.mesh.rotation.z = 0;
+        });
     }
 
     resize() {
@@ -1114,6 +1331,10 @@ export class ChessBoard3D {
 
     _animateLoop() {
         requestAnimationFrame(() => this._animateLoop());
+        if (document.hidden || this.container.classList.contains("hidden")) {
+            this._lastFrameTime = 0;
+            return;
+        }
         const now = performance.now();
         const dt = this._lastFrameTime ? Math.min(0.05, (now - this._lastFrameTime) / 1000) : 0.016;
         this._lastFrameTime = now;
@@ -1251,6 +1472,17 @@ export class ChessBoard3D {
             this.checkMat.opacity = 0.42 + 0.3 * Math.sin(now * 0.0085);
             const pulseScale = 1 + 0.04 * Math.sin(now * 0.0085);
             this.checkMesh.scale.set(pulseScale, 1, pulseScale);
+        }
+
+        // Pop-in animation for 3D King game-end badges
+        for (let i = this.endBadgeSprites.length - 1; i >= 0; i--) {
+            const b = this.endBadgeSprites[i];
+            const t = Math.min(1, (now - b.start) / b.duration);
+            const s = t < 1 ? 1.18 * (1 - Math.pow(1 - t, 3)) * (1 + 0.12 * Math.sin(t * Math.PI)) : 1.18;
+            b.sprite.scale.set(s, s, 1);
+            if (t >= 1) {
+                this.endBadgeSprites.splice(i, 1);
+            }
         }
 
         this.renderer.render(this.scene, this.camera);
