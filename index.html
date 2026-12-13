@@ -72,14 +72,14 @@
                     <div id="board-viewport-2d" class="board-viewport"></div>
                     <div id="board-viewport-3d" class="board-viewport hidden"></div>
 
-                    <!-- Promotion Picker -->
-                    <div id="promo-modal" class="promo-modal hidden">
-                        <div class="promo-title">Promote Pawn</div>
-                        <button class="promo-btn" data-promo="4" type="button">&#9819; Queen</button>
-                        <button class="promo-btn" data-promo="1" type="button">&#9816; Knight</button>
-                        <button class="promo-btn" data-promo="3" type="button">&#9814; Rook</button>
-                        <button class="promo-btn" data-promo="2" type="button">&#9815; Bishop</button>
-                        <button id="promo-cancel" class="promo-cancel" type="button">Cancel</button>
+                    <!-- Promotion Picker Backdrop & Anchored Column -->
+                    <div id="promo-backdrop" class="promo-backdrop hidden" aria-hidden="true"></div>
+                    <div id="promo-modal" class="promo-modal hidden" role="dialog" aria-label="Promote Pawn">
+                        <button class="promo-btn" data-promo="4" type="button" title="Queen" aria-label="Promote to Queen"></button>
+                        <button class="promo-btn" data-promo="1" type="button" title="Knight" aria-label="Promote to Knight"></button>
+                        <button class="promo-btn" data-promo="3" type="button" title="Rook" aria-label="Promote to Rook"></button>
+                        <button class="promo-btn" data-promo="2" type="button" title="Bishop" aria-label="Promote to Bishop"></button>
+                        <button id="promo-cancel" class="promo-cancel" type="button" title="Cancel promotion" aria-label="Cancel promotion">&times;</button>
                     </div>
 
                     <!-- Draw Offer Banner -->
@@ -91,10 +91,19 @@
                         </div>
                     </div>
 
-                    <!-- Game Over Banner -->
-                    <div id="gameover-banner" class="gameover-banner hidden">
-                        <div id="gameover-text" class="gameover-text"></div>
-                        <button id="btn-gameover-new" class="btn btn-primary btn-sm" type="button">Play Again</button>
+                    <!-- Center Game Over Overlay -->
+                    <div id="gameover-banner" class="gameover-overlay hidden" role="dialog" aria-live="polite" aria-label="Game Over">
+                        <div id="gameover-card" class="gameover-card">
+                            <button id="btn-gameover-close" class="gameover-close" type="button" title="Inspect board" aria-label="Inspect board">&times;</button>
+                            <div id="gameover-icon" class="gameover-emblem" aria-hidden="true"></div>
+                            <div id="gameover-title" class="gameover-title">Checkmate!</div>
+                            <div id="gameover-text" class="gameover-text"></div>
+                            <div id="gameover-score" class="gameover-score">1 - 0</div>
+                            <div class="gameover-actions">
+                                <button id="btn-gameover-new" class="btn btn-primary" type="button">Play Again</button>
+                                <button id="btn-gameover-review" class="btn" type="button">View Board</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -249,8 +258,8 @@
                 <div class="field">
                     <label for="set-anim-speed">Animation Speed</label>
                     <select id="set-anim-speed">
-                        <option value="slow" selected>Slow</option>
-                        <option value="normal">Normal</option>
+                        <option value="slow">Slow</option>
+                        <option value="normal" selected>Normal</option>
                         <option value="fast">Fast</option>
                         <option value="instant">Instant</option>
                     </select>
@@ -259,8 +268,8 @@
                 <div class="field">
                     <label for="set-coords">Coordinates</label>
                     <select id="set-coords">
-                        <option value="inside">Inside Squares</option>
-                        <option value="outside" selected>Outside Frame</option>
+                        <option value="inside" selected>Inside Squares</option>
+                        <option value="outside">Outside Frame</option>
                         <option value="none">None</option>
                     </select>
                 </div>

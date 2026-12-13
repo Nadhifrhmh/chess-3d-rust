@@ -1,10 +1,22 @@
-const CACHE_NAME = "chess-3d-rust-v10";
+const CACHE_NAME = "chess-3d-rust-v11";
 
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./assets/icon.svg",
+  "./assets/pieces/neo/wp.png",
+  "./assets/pieces/neo/wn.png",
+  "./assets/pieces/neo/wb.png",
+  "./assets/pieces/neo/wr.png",
+  "./assets/pieces/neo/wq.png",
+  "./assets/pieces/neo/wk.png",
+  "./assets/pieces/neo/bp.png",
+  "./assets/pieces/neo/bn.png",
+  "./assets/pieces/neo/bb.png",
+  "./assets/pieces/neo/br.png",
+  "./assets/pieces/neo/bq.png",
+  "./assets/pieces/neo/bk.png",
   "./css/style.css",
   "./js/app.js",
   "./js/wasm-bridge.js",
